@@ -65,6 +65,7 @@ namespace Wisej.Ext.WebAuthn
 		/// <param name="timeout">The time in milliseconds that the user has to respond to a prompt for registration.</param>
 		/// <param name="attestation">Indicates how important the attestation data is to this registration event.</param>
 		/// <returns>A <see cref="CredentialsResponse"/> whose <see cref="AuthenticatorData.PublicKey"/> contains the new public key.</returns>
+		/// <exception cref="ArgumentNullException"><paramref name="challenge"/>, <paramref name="rp"/>, <paramref name="user"/> or <see cref="PublicKeyCredentialUserEntity.Id"/> is null.</exception>
 		/// <exception cref="Exception">The browser rejected the request, e.g. the user cancelled, the operation timed out, or <see cref="RelyingParty.ID"/> is not a registrable suffix of the page's host.</exception>
 		/// <remarks>
 		/// Save <see cref="PublicKey.CredentialID"/> and the <see cref="PublicKey"/> with the user account: they are needed
@@ -118,6 +119,17 @@ namespace Wisej.Ext.WebAuthn
 			int timeout,
 			AttestationConveyancePreference attestation)
 		{
+			if (challenge == null)
+				throw new ArgumentNullException(nameof(challenge));
+			if (rp == null)
+				throw new ArgumentNullException(nameof(rp));
+			if (user == null)
+				throw new ArgumentNullException(nameof(user));
+			if (user.Id == null)
+				throw new ArgumentNullException(nameof(user), "The user ID is null.");
+			if (publicKeyCredentialParameters == null)
+				throw new ArgumentNullException(nameof(publicKeyCredentialParameters));
+
 			// The browser expects the exact member names and values of the WebAuthn dictionaries;
 			// the Wisej serializer would camel-case RelyingParty.ID to "iD" and
 			// AuthenticatorAttachment.CrossPlatform to "crossPlatform", which the browser ignores.
@@ -222,6 +234,7 @@ namespace Wisej.Ext.WebAuthn
 		/// <param name="rpId">The Relying Party ID the credential was registered with (see <see cref="RelyingParty.ID"/>), or null to use the page's host.</param>
 		/// <param name="userVerification">The Relying Party's user verification requirement, or null to let the browser decide ("preferred").</param>
 		/// <returns>A <see cref="CredentialsResponse"/> containing the signature, authenticator data, client data and user handle.</returns>
+		/// <exception cref="ArgumentNullException"><paramref name="challenge"/> is null.</exception>
 		/// <exception cref="Exception">The browser rejected the request, e.g. the user cancelled, the operation timed out, or <paramref name="rpId"/> is not a registrable suffix of the page's host.</exception>
 		/// <remarks>
 		/// Pass the returned values to <see cref="Validate"/> together with the public key stored at registration
@@ -246,6 +259,9 @@ namespace Wisej.Ext.WebAuthn
 			string rpId,
 			ResidentKeyRequirement? userVerification)
 		{
+			if (challenge == null)
+				throw new ArgumentNullException(nameof(challenge));
+
 			var result = await CallAsync("get",
 				challenge,
 				allowCredentials?.Select((c) => new { id = c.Id, type = c.Type, transports = c.Transports?.Select((t) => ToClientValue(t)) }),
@@ -290,6 +306,8 @@ namespace Wisej.Ext.WebAuthn
 		/// <param name="signature">The authentication signature, from <see cref="CredentialsResponse.Signature"/>.</param>
 		/// <returns>True if the signature is valid; false if it is invalid or malformed, or the key algorithm is not supported.</returns>
 		/// <exception cref="NotImplementedException">The public key uses the <see cref="COSEAlgorithmIdentifier.EdDSA"/> algorithm.</exception>
+		/// <exception cref="FormatException"><paramref name="authenticatorDataBase64"/> or <paramref name="clientDataBase64"/> is not valid base64.</exception>
+		/// <exception cref="ArgumentNullException"><paramref name="publicKey"/>, <paramref name="authenticatorDataBase64"/> or <paramref name="clientDataBase64"/> is null.</exception>
 		/// <remarks>
 		/// Supported algorithms are <see cref="COSEAlgorithmIdentifier.ES256"/> and <see cref="COSEAlgorithmIdentifier.RS256"/>.
 		/// </remarks>
@@ -314,6 +332,13 @@ namespace Wisej.Ext.WebAuthn
 			string clientDataBase64,
 			byte[] signature)
 		{
+			if (publicKey == null)
+				throw new ArgumentNullException(nameof(publicKey));
+			if (authenticatorDataBase64 == null)
+				throw new ArgumentNullException(nameof(authenticatorDataBase64));
+			if (clientDataBase64 == null)
+				throw new ArgumentNullException(nameof(clientDataBase64));
+
 			switch (publicKey.Algorithm)
 			{
 				case COSEAlgorithmIdentifier.ES256:
@@ -335,7 +360,7 @@ namespace Wisej.Ext.WebAuthn
 		/// </summary>
 		/// <param name="publicKey">The public key generated during registration.</param>
 		/// <param name="clientDataBase64">Client data base64 encoded.</param>
-		/// <param name="authenticatorDataBase64">"platform" (Windows Hello) vs "cross-platform" (Yubikey) required.</param>
+		/// <param name="authenticatorDataBase64">Authenticator data base64 encoded.</param>
 		/// <param name="signature">Authentication signature.</param>
 		/// <returns></returns>
 		private static bool ValidateES256Signature(
@@ -383,7 +408,7 @@ namespace Wisej.Ext.WebAuthn
 		/// </summary>
 		/// <param name="publicKey">The public key generated during registration.</param>
 		/// <param name="clientDataBase64">Client data base64 encoded.</param>
-		/// <param name="authenticatorDataBase64">"platform" (Windows Hello) vs "cross-platform" (Yubikey) required.</param>
+		/// <param name="authenticatorDataBase64">Authenticator data base64 encoded.</param>
 		/// <param name="signature">Authentication signature.</param>
 		/// <returns></returns>
 		/// <exception cref="NotImplementedException"></exception>
@@ -401,7 +426,7 @@ namespace Wisej.Ext.WebAuthn
 		/// </summary>
 		/// <param name="publicKey">The public key data received from the client upon registration.</param>
 		/// <param name="clientDataBase64">Client data base64 encoded.</param>
-		/// <param name="authenticatorDataBase64">"platform" (Windows Hello) vs "cross-platform" (Yubikey) required.</param>
+		/// <param name="authenticatorDataBase64">Authenticator data base64 encoded.</param>
 		/// <param name="signature">Authentication signature.</param>
 		/// <returns></returns>
 		private static bool ValidateRS256(

@@ -210,7 +210,11 @@ qx.Class.define("wisej.ext.WebAuthn", {
 		 * @param {any} base64
 		 */
 		_base64ToUint8Array: function (base64) {
-			return new Uint8Array(atob(base64).split("").map(function (c) { return c.charCodeAt(0); }))
+			// standard base64 or base64url, with or without padding.
+			var s = String(base64).replace(/-/g, "+").replace(/_/g, "/");
+			while (s.length % 4)
+				s += "=";
+			return new Uint8Array(atob(s).split("").map(function (c) { return c.charCodeAt(0); }))
 		},
 
 		/**
@@ -219,6 +223,9 @@ qx.Class.define("wisej.ext.WebAuthn", {
 		 * @param {any} authData Authenticator data.
 		 */
 		_parseAuthenticatorData: function (authData) {
+
+			// an ArrayBuffer for "get", a Uint8Array (from CBOR) for "create": use one representation.
+			authData = new Uint8Array(authData);
 
 			var rpIdHash = this._arrayBufferToBase64(authData.slice(0, 32));
 
@@ -234,7 +241,6 @@ qx.Class.define("wisej.ext.WebAuthn", {
 			var extensionDataFlag = this._isBitOn(flagsBuffer, 7);
 
 			// parse the signature counter: bytes 33-36, unsigned 32-bit big-endian.
-			// authData is an ArrayBuffer for "get" and a Uint8Array (from CBOR) for "create".
 			var signCount = 0;
 			var signCountBytes = new Uint8Array(authData.slice(33, 37));
 			if (signCountBytes.length === 4)
@@ -281,9 +287,10 @@ qx.Class.define("wisej.ext.WebAuthn", {
 			var credentialIdLength = dataView.getUint16();
 			var credentialId = this._arrayBufferToBase64(authData.slice(55, 55 + credentialIdLength));
 
-			// use the credential id length to calculate where the public key starts.
+			// use the credential id length to calculate where the public key starts. The key is one CBOR
+			// item; the extension outputs (flag ED) may follow it and are not parsed.
 			var publicKeyBytes = authData.slice(55 + credentialIdLength);
-			publicKey = CBOR.decode(publicKeyBytes.buffer);
+			publicKey = CBOR.decode(publicKeyBytes.buffer, undefined, undefined, { offset: 0 });
 
 			var keys = Object.keys(publicKey);
 			for (var i = 0; i < keys.length; i++) {
