@@ -18,7 +18,6 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 using System;
-using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
@@ -66,10 +65,12 @@ namespace Wisej.Ext.WebAuthn
 		/// <param name="timeout">The time in milliseconds that the user has to respond to a prompt for registration.</param>
 		/// <param name="attestation">Indicates how important the attestation data is to this registration event.</param>
 		/// <returns>A <see cref="CredentialsResponse"/> whose <see cref="AuthenticatorData.PublicKey"/> contains the new public key.</returns>
-		/// <exception cref="Exception">The browser rejected the request, e.g. the user cancelled or the operation timed out.</exception>
+		/// <exception cref="Exception">The browser rejected the request, e.g. the user cancelled, the operation timed out, or <see cref="RelyingParty.ID"/> is not a registrable suffix of the page's host.</exception>
 		/// <remarks>
 		/// Save <see cref="PublicKey.CredentialID"/> and the <see cref="PublicKey"/> with the user account: they are needed
-		/// to call <see cref="GetAsync"/> and <see cref="Validate"/> when the user logs in.
+		/// to call <see cref="GetAsync(string, PublicKeyCredentialDescriptor[], int)"/> and <see cref="Validate"/> when the user logs in.
+		/// The returned <see cref="AuthenticatorData"/> also carries the authenticator flags
+		/// (<see cref="AuthenticatorData.UserVerified"/>, <see cref="AuthenticatorData.BackupEligibility"/>, ...) of the new credential.
 		/// </remarks>
 		/// <example>
 		/// <code><![CDATA[
@@ -117,14 +118,17 @@ namespace Wisej.Ext.WebAuthn
 			int timeout,
 			AttestationConveyancePreference attestation)
 		{
+			// The browser expects the exact member names and values of the WebAuthn dictionaries;
+			// the Wisej serializer would camel-case RelyingParty.ID to "iD" and
+			// AuthenticatorAttachment.CrossPlatform to "crossPlatform", which the browser ignores.
 			var result = await CallAsync("create",
 				challenge,
-				rp,
-				user,
+				rp == null ? null : new { id = rp.ID, name = rp.Name },
+				user == null ? null : new { id = user.Id, name = user.Name, displayName = user.DisplayName },
 				publicKeyCredentialParameters.Select((entry) => new { type = entry.Type, alg = (int)entry.Alg }),
-				authenticatorSelection,
+				ToClientValue(authenticatorSelection),
 				timeout,
-				attestation);
+				ToClientValue(attestation));
 
 			if (result is string)
 			{
@@ -132,23 +136,26 @@ namespace Wisej.Ext.WebAuthn
 			}
 			else
 			{
+				var authData = Convert.FromBase64String((string)result.authenticatorDataBase64);
+
 				return new CredentialsResponse
 				{
-					AuthenticatorData = new AuthenticatorData
+					AuthenticatorData = ReadAuthenticatorData(authData, new AuthenticatorData
 					{
+						Base64 = result.authenticatorDataBase64,
 						PublicKey = new PublicKey
 						{
 							CredentialID = result.authenticatorData.attestedCredentialData.credentialId,
 							Data = result.authenticatorData.attestedCredentialData.publicKey
 						}
-					},
+					}),
 					ClientData = new ClientData
 					{
 						Challenge = FromBase64Url((string)result.clientData.challenge),
 						Origin = result.clientData.origin,
 						Type = result.clientData.type
 					},
-					SignatureCounter = unchecked((int)Convert.ToUInt32(result.authenticatorData.signCount ?? 0))
+					SignatureCounter = ReadSignatureCounter(authData)
 				};
 			}
 		}
@@ -162,6 +169,9 @@ namespace Wisej.Ext.WebAuthn
 		/// <returns>A <see cref="CredentialsResponse"/> containing the signature, authenticator data, client data and user handle.</returns>
 		/// <exception cref="Exception">The browser rejected the request, e.g. the user cancelled or the operation timed out.</exception>
 		/// <remarks>
+		/// The browser uses the page's host as the Relying Party ID. If the credential was registered with a
+		/// <see cref="RelyingParty.ID"/> that is a parent domain of the host, use
+		/// <see cref="GetAsync(string, PublicKeyCredentialDescriptor[], int, string, ResidentKeyRequirement?)"/> and pass the same RP ID.
 		/// Pass the returned values to <see cref="Validate"/> together with the public key stored at registration
 		/// to verify that the user owns the credential.
 		/// </remarks>
@@ -188,19 +198,60 @@ namespace Wisej.Ext.WebAuthn
 		/// 		response.ClientData.Base64,
 		/// 		response.Signature);
 		///
-		/// 	if (valid && response.AuthenticatorData.UserPresent)
+		/// 	if (valid && response.AuthenticatorData.UserPresent && response.AuthenticatorData.UserVerified)
 		/// 		AlertBox.Show("Welcome back!");
 		/// 	else
 		/// 		AlertBox.Show("Authentication failed.", MessageBoxIcon.Error);
 		/// }
 		/// ]]></code>
 		/// </example>
-		public static async Task<CredentialsResponse> GetAsync(
+		public static Task<CredentialsResponse> GetAsync(
 			string challenge,
 			PublicKeyCredentialDescriptor[] allowCredentials,
 			int timeout)
 		{
-			var result = await CallAsync("get", challenge, allowCredentials, timeout);
+			return GetAsync(challenge, allowCredentials, timeout, null, null);
+		}
+
+		/// <summary>
+		/// Gets the requested credentials from the client, for the given Relying Party ID and user verification requirement.
+		/// </summary>
+		/// <param name="challenge">A base64-encoded random value generated by the server for validating the request.</param>
+		/// <param name="allowCredentials">The credentials the server would like the user to authenticate with, or null to let the user choose a discoverable credential.</param>
+		/// <param name="timeout">The time in milliseconds that the user has to respond to the prompt.</param>
+		/// <param name="rpId">The Relying Party ID the credential was registered with (see <see cref="RelyingParty.ID"/>), or null to use the page's host.</param>
+		/// <param name="userVerification">The Relying Party's user verification requirement, or null to let the browser decide ("preferred").</param>
+		/// <returns>A <see cref="CredentialsResponse"/> containing the signature, authenticator data, client data and user handle.</returns>
+		/// <exception cref="Exception">The browser rejected the request, e.g. the user cancelled, the operation timed out, or <paramref name="rpId"/> is not a registrable suffix of the page's host.</exception>
+		/// <remarks>
+		/// Pass the returned values to <see cref="Validate"/> together with the public key stored at registration
+		/// to verify that the user owns the credential, and check <see cref="AuthenticatorData.UserVerified"/> when
+		/// <paramref name="userVerification"/> is <see cref="ResidentKeyRequirement.Required"/>: the browser only enforces it on the authenticator.
+		/// </remarks>
+		/// <example>
+		/// <code><![CDATA[
+		/// // The passkey was registered by app.example.com with the RP ID "example.com".
+		/// CredentialsResponse response = await WebAuthn.GetAsync(
+		/// 	challenge, allowCredentials, 60000, "example.com", ResidentKeyRequirement.Required);
+		///
+		/// bool valid = WebAuthn.Validate(publicKey, response.AuthenticatorData.Base64, response.ClientData.Base64, response.Signature);
+		/// if (!valid || !response.AuthenticatorData.UserVerified)
+		/// 	throw new UnauthorizedAccessException();
+		/// ]]></code>
+		/// </example>
+		public static async Task<CredentialsResponse> GetAsync(
+			string challenge,
+			PublicKeyCredentialDescriptor[] allowCredentials,
+			int timeout,
+			string rpId,
+			ResidentKeyRequirement? userVerification)
+		{
+			var result = await CallAsync("get",
+				challenge,
+				allowCredentials?.Select((c) => new { id = c.Id, type = c.Type, transports = c.Transports?.Select((t) => ToClientValue(t)) }),
+				timeout,
+				String.IsNullOrEmpty(rpId) ? null : rpId,
+				userVerification.HasValue ? ToClientValue(userVerification.Value) : null);
 
 			if (result is string)
 			{
@@ -212,14 +263,10 @@ namespace Wisej.Ext.WebAuthn
 
 				return new CredentialsResponse
 				{
-					AuthenticatorData = new AuthenticatorData
+					AuthenticatorData = ReadAuthenticatorData(authData, new AuthenticatorData
 					{
-						Base64 = result.authenticatorDataBase64,
-						UserPresent = result.authenticatorData.flags.userPresentFlag,
-						UserVerified = result.authenticatorData.flags.userVerifiedFlag,
-						BackupEligibility = result.authenticatorData.flags.backupEligibilityFlag,
-						RPIDHash = Convert.FromBase64String(result.authenticatorData.rpIdHash),
-					},
+						Base64 = result.authenticatorDataBase64
+					}),
 					ClientData = new ClientData
 					{
 						Challenge = FromBase64Url((string)result.clientData.challenge),
@@ -241,7 +288,7 @@ namespace Wisej.Ext.WebAuthn
 		/// <param name="authenticatorDataBase64">The base64-encoded authenticator data, from <see cref="AuthenticatorData.Base64"/>.</param>
 		/// <param name="clientDataBase64">The base64-encoded client data, from <see cref="ClientData.Base64"/>.</param>
 		/// <param name="signature">The authentication signature, from <see cref="CredentialsResponse.Signature"/>.</param>
-		/// <returns>True if the signature is valid; false if it is invalid or the key algorithm is not supported.</returns>
+		/// <returns>True if the signature is valid; false if it is invalid or malformed, or the key algorithm is not supported.</returns>
 		/// <exception cref="NotImplementedException">The public key uses the <see cref="COSEAlgorithmIdentifier.EdDSA"/> algorithm.</exception>
 		/// <remarks>
 		/// Supported algorithms are <see cref="COSEAlgorithmIdentifier.ES256"/> and <see cref="COSEAlgorithmIdentifier.RS256"/>.
@@ -297,6 +344,11 @@ namespace Wisej.Ext.WebAuthn
 			string authenticatorDataBase64,
 			byte[] signature)
 		{
+			// the authenticator returns the signature DER-encoded; ECDsa.VerifyData wants r || s.
+			var rawSignature = DeserializeSignature(signature);
+			if (rawSignature == null)
+				return false;
+
 			// parse public key data from client.
 			var x = publicKey.Data["-2"];
 			var y = publicKey.Data["-3"];
@@ -323,7 +375,7 @@ namespace Wisej.Ext.WebAuthn
 				}
 			});
 
-			return ecDsa.VerifyData(signatureBase, DeserializeSignature(signature), HashAlgorithmName.SHA256);
+			return ecDsa.VerifyData(signatureBase, rawSignature, HashAlgorithmName.SHA256);
 		}
 
 		/// <summary>
@@ -358,6 +410,9 @@ namespace Wisej.Ext.WebAuthn
 			string authenticatorDataBase64,
 			byte[] signature)
 		{
+			if (signature == null || signature.Length == 0)
+				return false;
+
 			// parse public key data from client.
 			var keyType = publicKey.Data["1"];
 			var modulus = publicKey.Data["-1"];
@@ -391,47 +446,93 @@ namespace Wisej.Ext.WebAuthn
 		}
 
 		/// <summary>
-		/// Converts a DER ECDSA signature to ASN.1 DER format.
+		/// Converts a DER-encoded ECDSA signature (RFC 3279: SEQUENCE { INTEGER r, INTEGER s })
+		/// to the fixed-size r || s format that <see cref="ECDsa.VerifyData(byte[], byte[], HashAlgorithmName)"/> expects.
 		/// </summary>
-		/// <param name="signature">The DER ECDSA-encoded signature</param>
-		/// <returns>The ASN.1 encoded signature.</returns>
+		/// <param name="signature">The DER-encoded ECDSA signature.</param>
+		/// <returns>The 64-byte r || s signature, or null if <paramref name="signature"/> is not a well-formed P-256 signature.</returns>
 		/// <remarks>
-		/// ASN.1 DER format is required to use nist.P256 validation for a signature.
+		/// DER integers are minimal: a value with a high first bit gets a leading 0x00 sign byte, and a
+		/// value below 2^248 is encoded in fewer than 32 bytes. Each of r and s is therefore left-padded
+		/// to 32 bytes; without the padding roughly one genuine signature in 128 would fail to verify.
 		/// </remarks>
 		private static byte[] DeserializeSignature(byte[] signature)
 		{
-			using (var ms = new MemoryStream(signature))
-			{
-				var header = ms.ReadByte(); // marker
-				var b1 = ms.ReadByte(); // length of remaining bytes
+			if (signature == null || signature.Length < 8 || signature[0] != 0x30)
+				return null;
 
-				var markerR = ms.ReadByte(); // marker
-				var b2 = ms.ReadByte(); // length of vr
-				var vr = new byte[b2]; // signed big-endian encoding of r
-				ms.Read(vr, 0, vr.Length);
-				vr = RemoveAnyNegativeFlag(vr); // r
+			int pos = 1;
+			int length = ReadDerLength(signature, ref pos);
+			if (length < 0 || pos + length != signature.Length)
+				return null;
 
-				var markerS = ms.ReadByte(); // marker 
-				var b3 = ms.ReadByte(); // length of vs
-				var vs = new byte[b3]; // signed big-endian encoding of s
-				ms.Read(vs, 0, vs.Length);
-				vs = RemoveAnyNegativeFlag(vs); // s
+			var r = ReadDerUnsignedInteger(signature, ref pos, 32);
+			var s = ReadDerUnsignedInteger(signature, ref pos, 32);
+			if (r == null || s == null || pos != signature.Length)
+				return null;
 
-				var parsedSignature = new byte[vr.Length + vs.Length];
-				vr.CopyTo(parsedSignature, 0);
-				vs.CopyTo(parsedSignature, vr.Length);
-
-				return parsedSignature;
-			}
+			var rawSignature = new byte[64];
+			r.CopyTo(rawSignature, 32 - r.Length);
+			s.CopyTo(rawSignature, 64 - s.Length);
+			return rawSignature;
 		}
 
-		private static byte[] RemoveAnyNegativeFlag(byte[] input)
+		/// <summary>
+		/// Reads a DER length (short form, or long form of up to two bytes) at <paramref name="pos"/>.
+		/// </summary>
+		/// <returns>The length, or -1 if the data ends before the length does.</returns>
+		private static int ReadDerLength(byte[] data, ref int pos)
 		{
-			if (input[0] != 0) return input;
+			if (pos >= data.Length)
+				return -1;
 
-			var output = new byte[input.Length - 1];
-			Array.Copy(input, 1, output, 0, output.Length);
-			return output;
+			int first = data[pos++];
+			if (first < 0x80)
+				return first;
+
+			int count = first & 0x7F;
+			if (count == 0 || count > 2 || pos + count > data.Length)
+				return -1;
+
+			int length = 0;
+			for (int i = 0; i < count; i++)
+				length = (length << 8) | data[pos++];
+
+			return length;
+		}
+
+		/// <summary>
+		/// Reads a DER INTEGER at <paramref name="pos"/> and returns its magnitude without leading zero bytes.
+		/// </summary>
+		/// <returns>The big-endian magnitude, or null if the element is malformed, negative, or longer than <paramref name="maxLength"/> bytes.</returns>
+		private static byte[] ReadDerUnsignedInteger(byte[] data, ref int pos, int maxLength)
+		{
+			if (pos >= data.Length || data[pos++] != 0x02)
+				return null;
+
+			int length = ReadDerLength(data, ref pos);
+			if (length <= 0 || pos + length > data.Length)
+				return null;
+
+			int start = pos;
+			pos += length;
+
+			// r and s are positive: a high first bit without a 0x00 sign byte is not a valid value.
+			if ((data[start] & 0x80) != 0)
+				return null;
+
+			while (length > 1 && data[start] == 0)
+			{
+				start++;
+				length--;
+			}
+
+			if (length > maxLength)
+				return null;
+
+			var value = new byte[length];
+			Array.Copy(data, start, value, 0, length);
+			return value;
 		}
 
 		/// <summary>
@@ -456,6 +557,35 @@ namespace Wisej.Ext.WebAuthn
 				case 3: s += "="; break;
 			}
 			return Convert.FromBase64String(s);
+		}
+
+		/// <summary>
+		/// Fills <see cref="AuthenticatorData.RPIDHash"/> and the flags of <paramref name="data"/> from the raw authenticator data.
+		/// </summary>
+		/// <remarks>
+		/// The flags byte is byte 32: bit 0 UP (user present), bit 2 UV (user verified), bit 3 BE (backup eligible), bit 4 BS (backup state).
+		/// Bit 1 is reserved. See: <see href="https://w3c.github.io/webauthn/#sctn-authenticator-data"/>.
+		/// The flags are read here, from the bytes the authenticator signed, rather than taken from the browser script.
+		/// </remarks>
+		/// <param name="authData">The raw authenticator data.</param>
+		/// <param name="data">The instance to fill.</param>
+		/// <returns><paramref name="data"/>.</returns>
+		private static AuthenticatorData ReadAuthenticatorData(byte[] authData, AuthenticatorData data)
+		{
+			if (authData == null || authData.Length < 33)
+				return data;
+
+			var rpIdHash = new byte[32];
+			Array.Copy(authData, 0, rpIdHash, 0, 32);
+			data.RPIDHash = rpIdHash;
+
+			var flags = authData[32];
+			data.UserPresent = (flags & 0x01) != 0;
+			data.UserVerified = (flags & 0x04) != 0;
+			data.BackupEligibility = (flags & 0x08) != 0;
+			data.BackupState = (flags & 0x10) != 0;
+
+			return data;
 		}
 
 		/// <summary>
@@ -484,6 +614,47 @@ namespace Wisej.Ext.WebAuthn
 		private static Task<dynamic> CallAsync(string method, params object[] args)
 		{
 			return Application.CallAsync($"wisej.ext.WebAuthn.{method}", args);
+		}
+
+		// The values below are the spec's enumeration strings (https://w3c.github.io/webauthn/#enumdef-authenticatorattachment, ...).
+		// They are mapped by hand because the serializer's camel-casing of the .NET names does not produce them.
+
+		private static object ToClientValue(AuthenticatorSelectionCriteria selection)
+		{
+			if (selection == null)
+				return null;
+
+			return new
+			{
+				authenticatorAttachment = ToClientValue(selection.AuthenticatorAttachment),
+				// "" is not a valid ResidentKeyRequirement: the browser script drops null members.
+				residentKey = String.IsNullOrEmpty(selection.ResidentKey) ? null : selection.ResidentKey,
+				requireResidentKey = selection.RequireResidentKey,
+				userVerification = ToClientValue(selection.UserVerification)
+			};
+		}
+
+		private static string ToClientValue(AuthenticatorAttachment attachment)
+		{
+			return attachment == AuthenticatorAttachment.CrossPlatform ? "cross-platform" : "platform";
+		}
+
+		private static string ToClientValue(ResidentKeyRequirement requirement)
+		{
+			// "discouraged", "preferred", "required"
+			return requirement.ToString().ToLowerInvariant();
+		}
+
+		private static string ToClientValue(AttestationConveyancePreference preference)
+		{
+			// "none", "indirect", "direct", "enterprise"
+			return preference.ToString().ToLowerInvariant();
+		}
+
+		private static string ToClientValue(AuthenticatorTransport transport)
+		{
+			// "usb", "ble", "nfc", "internal"
+			return transport.ToString().ToLowerInvariant();
 		}
 
 		#endregion

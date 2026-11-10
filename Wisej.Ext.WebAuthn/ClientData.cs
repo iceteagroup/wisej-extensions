@@ -25,7 +25,7 @@ namespace Wisej.Ext.WebAuthn
 	/// The client data represents the contextual bindings of both the WebAuthn Relying Party and the client.
 	/// </summary>
 	/// <remarks>
-	/// Returned in <see cref="CredentialsResponse.ClientData"/>. <see cref="Base64"/> is only set by <see cref="WebAuthn.GetAsync"/>.
+	/// Returned in <see cref="CredentialsResponse.ClientData"/>. <see cref="Base64"/> is only set by <see cref="WebAuthn.GetAsync(string, PublicKeyCredentialDescriptor[], int)"/>.
 	/// See <see href="https://w3c.github.io/webauthn/#dictionary-client-data"/>.
 	/// </remarks>
 	/// <example>

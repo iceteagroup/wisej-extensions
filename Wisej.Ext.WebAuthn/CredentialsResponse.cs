@@ -25,8 +25,8 @@ namespace Wisej.Ext.WebAuthn
 	/// Represents the result of a request for credentials from the client.
 	/// </summary>
 	/// <remarks>
-	/// Returned by <see cref="WebAuthn.CreateAsync"/> and <see cref="WebAuthn.GetAsync"/>.
-	/// <see cref="Signature"/> and <see cref="UserHandle"/> are only set by <see cref="WebAuthn.GetAsync"/>.
+	/// Returned by <see cref="WebAuthn.CreateAsync"/> and <see cref="WebAuthn.GetAsync(string, PublicKeyCredentialDescriptor[], int)"/>.
+	/// <see cref="Signature"/> and <see cref="UserHandle"/> are only set by <see cref="WebAuthn.GetAsync(string, PublicKeyCredentialDescriptor[], int)"/>.
 	/// </remarks>
 	/// <example>
 	/// <code><![CDATA[
