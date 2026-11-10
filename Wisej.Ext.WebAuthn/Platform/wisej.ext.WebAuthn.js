@@ -60,7 +60,8 @@ qx.Class.define("wisej.ext.WebAuthn", {
 						challenge: me._base64ToUint8Array(challenge),
 						rp: me._compact(rp),
 						user: {
-							id: Uint8Array.from(user.id, c => c.charCodeAt(0)),
+							// UTF-8, the encoding _processResponse decodes the user handle with.
+							id: new TextEncoder().encode(user.id),
 							displayName: user.displayName,
 							name: user.name
 						},
