@@ -25,13 +25,19 @@ namespace Wisej.Ext.WebAuthn
 	/// Information about the authenticator.
 	/// </summary>
 	/// <remarks>
+	/// <see cref="WebAuthn.CreateAsync"/> and <see cref="WebAuthn.GetAsync(string, PublicKeyCredentialDescriptor[], int)"/> fill <see cref="RPIDHash"/>, the flags and
+	/// <see cref="Base64"/>; <see cref="WebAuthn.CreateAsync"/> also fills <see cref="PublicKey"/>.
+	/// <see cref="RPIDHash"/> and the flags are read on the server from <see cref="Base64"/>, the raw authenticator data
+	/// (the flags are byte 32). After <see cref="WebAuthn.GetAsync(string, PublicKeyCredentialDescriptor[], int)"/> these are the bytes the assertion signature covers, which
+	/// <see cref="WebAuthn.Verify(PublicKey, CredentialsResponse, string, string, string, bool)"/> checks. After <see cref="WebAuthn.CreateAsync"/> nothing signs them unless the application
+	/// verifies the attestation statement in <see cref="CredentialsResponse.AttestationObject"/>.
 	/// <See href="https://w3c.github.io/webauthn/#sctn-authenticator-data."/>
-	/// </remarks>	
+	/// </remarks>
 	[ApiCategory("WebAuthn")]
 	public class AuthenticatorData
 	{
 		/// <summary>
-		/// Represents a hash of the Relaying Party ID (RPID). Only available in <see cref="WebAuthn.GetAsync"/>.
+		/// Represents the SHA-256 hash of the Relying Party ID (RPID) the credential is scoped to.
 		/// </summary>
 		public byte[] RPIDHash { get; set; }
 

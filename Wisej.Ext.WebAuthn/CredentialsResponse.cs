@@ -66,5 +66,20 @@ namespace Wisej.Ext.WebAuthn
 		/// See: <see href="https://w3c.github.io/webauthn/#signature-counter"/>.
 		/// </remarks>
 		public int SignatureCounter { get; set; }
+
+		/// <summary>
+		/// The raw attestation object returned by the authenticator at registration, base64 encoded.
+		/// Only set by <see cref="WebAuthn.CreateAsync"/>.
+		/// </summary>
+		/// <remarks>
+		/// Use it to verify the attestation statement when registering with an
+		/// <see cref="AttestationConveyancePreference"/> other than "none". The attestation statement signs the authenticator
+		/// data inside the attestation object (its "authData" member) together with the hash of <see cref="ClientData.Base64"/>.
+		/// <see cref="WebAuthn.CreateAsync"/> fills <see cref="AuthenticatorData"/> and <see cref="SignatureCounter"/> from a copy
+		/// of that authenticator data the browser sends separately, so an application that verifies attestation must read the
+		/// credential ID, public key, RP ID hash, flags and signature counter from "authData" itself.
+		/// See: <see href="https://w3c.github.io/webauthn/#sctn-attestation"/>.
+		/// </remarks>
+		public string AttestationObject { get; set; }
 	}
 }
