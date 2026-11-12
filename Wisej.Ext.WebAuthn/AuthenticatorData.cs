@@ -29,21 +29,23 @@ namespace Wisej.Ext.WebAuthn
 	/// <see cref="WebAuthn.CreateAsync"/> and <see cref="WebAuthn.GetAsync(string, PublicKeyCredentialDescriptor[], int)"/> fill
 	/// <see cref="RPIDHash"/>, the flags (<see cref="UserPresent"/>, <see cref="UserVerified"/>, <see cref="BackupEligibility"/>,
 	/// <see cref="BackupState"/>) and <see cref="Base64"/>; only <see cref="WebAuthn.CreateAsync"/> fills <see cref="PublicKey"/>.
-	/// The flags are read from the signed authenticator data, byte 32.
+	/// <see cref="RPIDHash"/> and the flags are read on the server from <see cref="Base64"/>, the signed authenticator data
+	/// (the flags are byte 32).
 	/// See <see href="https://w3c.github.io/webauthn/#sctn-authenticator-data"/>.
 	/// </remarks>
 	/// <example>
 	/// <code><![CDATA[
 	/// CredentialsResponse response = await WebAuthn.GetAsync(challenge, allowCredentials, 60000);
-	/// AuthenticatorData data = response.AuthenticatorData;
 	///
-	/// if (!data.UserPresent || !data.UserVerified)
+	/// // Require user verification (PIN or biometrics) in addition to the other checks.
+	/// if (!WebAuthn.Verify(publicKey, response, challenge, "https://example.com", "example.com", requireUserVerification: true))
 	/// {
 	/// 	AlertBox.Show("The user was not verified by the authenticator.");
 	/// 	return;
 	/// }
 	///
-	/// bool valid = WebAuthn.Validate(publicKey, data.Base64, response.ClientData.Base64, response.Signature);
+	/// // A synced passkey can be used on other devices.
+	/// bool synced = response.AuthenticatorData.BackupState;
 	/// ]]></code>
 	/// </example>
 	[ApiCategory("WebAuthn")]

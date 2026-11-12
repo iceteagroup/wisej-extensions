@@ -20,6 +20,7 @@
 using System;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Text;
 using System.Threading.Tasks;
 using Wisej.Web;
 using System.ComponentModel;
@@ -68,10 +69,20 @@ namespace Wisej.Ext.WebAuthn
 		/// <exception cref="ArgumentNullException"><paramref name="challenge"/>, <paramref name="rp"/>, <paramref name="user"/> or <see cref="PublicKeyCredentialUserEntity.Id"/> is null.</exception>
 		/// <exception cref="Exception">The browser rejected the request, e.g. the user cancelled, the operation timed out, or <see cref="RelyingParty.ID"/> is not a registrable suffix of the page's host.</exception>
 		/// <remarks>
+		/// <para>
 		/// Save <see cref="PublicKey.CredentialID"/> and the <see cref="PublicKey"/> with the user account: they are needed
-		/// to call <see cref="GetAsync(string, PublicKeyCredentialDescriptor[], int)"/> and <see cref="Validate"/> when the user logs in.
+		/// to call <see cref="GetAsync(string, PublicKeyCredentialDescriptor[], int)"/> and
+		/// <see cref="Verify(PublicKey, CredentialsResponse, string, string, string, bool)"/> when the user logs in.
 		/// The returned <see cref="AuthenticatorData"/> also carries the authenticator flags
 		/// (<see cref="AuthenticatorData.UserVerified"/>, <see cref="AuthenticatorData.BackupEligibility"/>, ...) of the new credential.
+		/// </para>
+		/// <para>
+		/// <see cref="CredentialsResponse.ClientData"/> and the flags and RP ID hash in <see cref="CredentialsResponse.AuthenticatorData"/>
+		/// are read from the raw client data and authenticator data returned by the browser (<see cref="ClientData.Base64"/>
+		/// and <see cref="AuthenticatorData.Base64"/>). Check that <see cref="ClientData.Type"/> is "webauthn.create" and that
+		/// <see cref="ClientData.Challenge"/> and <see cref="ClientData.Origin"/> match this registration before storing the credential.
+		/// <see cref="CredentialsResponse.AttestationObject"/> holds the raw attestation object for applications that verify attestation.
+		/// </para>
 		/// </remarks>
 		/// <example>
 		/// <code><![CDATA[
@@ -96,6 +107,12 @@ namespace Wisej.Ext.WebAuthn
 		/// 	{
 		/// 		CredentialsResponse response = await WebAuthn.CreateAsync(
 		/// 			challenge, rp, user, parameters, selection, 60000, AttestationConveyancePreference.None);
+		///
+		/// 		// Make sure the response belongs to this registration.
+		/// 		if (response.ClientData.Type != "webauthn.create"
+		/// 			|| response.ClientData.Origin != "https://example.com"
+		/// 			|| !response.ClientData.Challenge.SequenceEqual(bytes))
+		/// 			throw new InvalidOperationException("Unexpected registration response.");
 		///
 		/// 		// Store the credential with the user account.
 		/// 		PublicKey publicKey = response.AuthenticatorData.PublicKey;
@@ -150,6 +167,8 @@ namespace Wisej.Ext.WebAuthn
 			{
 				var authData = Convert.FromBase64String((string)result.authenticatorDataBase64);
 
+				// read the client data from the raw clientDataJSON, not from the copy the browser script parsed.
+				// The public key comes from the attested credential data.
 				return new CredentialsResponse
 				{
 					AuthenticatorData = ReadAuthenticatorData(authData, new AuthenticatorData
@@ -161,12 +180,8 @@ namespace Wisej.Ext.WebAuthn
 							Data = result.authenticatorData.attestedCredentialData.publicKey
 						}
 					}),
-					ClientData = new ClientData
-					{
-						Challenge = FromBase64Url((string)result.clientData.challenge),
-						Origin = result.clientData.origin,
-						Type = result.clientData.type
-					},
+					ClientData = ParseClientData((string)result.clientDataBase64),
+					AttestationObject = result.attestationObjectBase64,
 					SignatureCounter = ReadSignatureCounter(authData)
 				};
 			}
@@ -181,17 +196,27 @@ namespace Wisej.Ext.WebAuthn
 		/// <returns>A <see cref="CredentialsResponse"/> containing the signature, authenticator data, client data and user handle.</returns>
 		/// <exception cref="Exception">The browser rejected the request, e.g. the user cancelled or the operation timed out.</exception>
 		/// <remarks>
+		/// <para>
+		/// Pass the response to <see cref="Verify(PublicKey, CredentialsResponse, string, string, string, bool)"/> together with
+		/// the public key stored at registration and the challenge passed to this call. It checks the challenge, origin, RP ID and
+		/// user presence on the data the authenticator signed, and then the signature.
+		/// </para>
+		/// <para>
+		/// <see cref="CredentialsResponse.ClientData"/> and the flags and RP ID hash in <see cref="CredentialsResponse.AuthenticatorData"/>
+		/// are read from the raw client data and authenticator data returned by the browser (<see cref="ClientData.Base64"/>
+		/// and <see cref="AuthenticatorData.Base64"/>), the bytes covered by the signature.
+		/// </para>
+		/// <para>
 		/// The browser uses the page's host as the Relying Party ID. If the credential was registered with a
 		/// <see cref="RelyingParty.ID"/> that is a parent domain of the host, use
 		/// <see cref="GetAsync(string, PublicKeyCredentialDescriptor[], int, string, ResidentKeyRequirement?)"/> and pass the same RP ID.
-		/// Pass the returned values to <see cref="Validate"/> together with the public key stored at registration
-		/// to verify that the user owns the credential.
+		/// </para>
 		/// </remarks>
 		/// <example>
 		/// <code><![CDATA[
 		/// private async void buttonLogin_Click(object sender, EventArgs e)
 		/// {
-		/// 	// Generate a random challenge, base64 encoded.
+		/// 	// Generate a new random challenge for every sign-in, base64 encoded.
 		/// 	var bytes = new byte[32];
 		/// 	using (var rng = RandomNumberGenerator.Create())
 		/// 		rng.GetBytes(bytes);
@@ -203,14 +228,9 @@ namespace Wisej.Ext.WebAuthn
 		///
 		/// 	CredentialsResponse response = await WebAuthn.GetAsync(challenge, allowCredentials, 60000);
 		///
+		/// 	// Check the challenge, origin, RP ID, user presence and user verification on the signed data, then the signature.
 		/// 	var publicKey = new PublicKey(LoadPublicKeyJson(userId));
-		/// 	bool valid = WebAuthn.Validate(
-		/// 		publicKey,
-		/// 		response.AuthenticatorData.Base64,
-		/// 		response.ClientData.Base64,
-		/// 		response.Signature);
-		///
-		/// 	if (valid && response.AuthenticatorData.UserPresent && response.AuthenticatorData.UserVerified)
+		/// 	if (WebAuthn.Verify(publicKey, response, challenge, "https://example.com", "example.com", requireUserVerification: true))
 		/// 		AlertBox.Show("Welcome back!");
 		/// 	else
 		/// 		AlertBox.Show("Authentication failed.", MessageBoxIcon.Error);
@@ -237,9 +257,10 @@ namespace Wisej.Ext.WebAuthn
 		/// <exception cref="ArgumentNullException"><paramref name="challenge"/> is null.</exception>
 		/// <exception cref="Exception">The browser rejected the request, e.g. the user cancelled, the operation timed out, or <paramref name="rpId"/> is not a registrable suffix of the page's host.</exception>
 		/// <remarks>
-		/// Pass the returned values to <see cref="Validate"/> together with the public key stored at registration
-		/// to verify that the user owns the credential, and check <see cref="AuthenticatorData.UserVerified"/> when
-		/// <paramref name="userVerification"/> is <see cref="ResidentKeyRequirement.Required"/>: the browser only enforces it on the authenticator.
+		/// Pass the response to <see cref="Verify(PublicKey, CredentialsResponse, string, string, string, bool)"/> together with
+		/// the public key stored at registration, the challenge passed to this call and the same RP ID (the page's host when
+		/// <paramref name="rpId"/> is null). When <paramref name="userVerification"/> is <see cref="ResidentKeyRequirement.Required"/>,
+		/// also require user verification there: the browser only enforces it on the authenticator.
 		/// </remarks>
 		/// <example>
 		/// <code><![CDATA[
@@ -247,8 +268,7 @@ namespace Wisej.Ext.WebAuthn
 		/// CredentialsResponse response = await WebAuthn.GetAsync(
 		/// 	challenge, allowCredentials, 60000, "example.com", ResidentKeyRequirement.Required);
 		///
-		/// bool valid = WebAuthn.Validate(publicKey, response.AuthenticatorData.Base64, response.ClientData.Base64, response.Signature);
-		/// if (!valid || !response.AuthenticatorData.UserVerified)
+		/// if (!WebAuthn.Verify(publicKey, response, challenge, "https://app.example.com", "example.com", requireUserVerification: true))
 		/// 	throw new UnauthorizedAccessException();
 		/// ]]></code>
 		/// </example>
@@ -277,19 +297,16 @@ namespace Wisej.Ext.WebAuthn
 			{
 				var authData = Convert.FromBase64String((string)result.authenticatorDataBase64);
 
+				// read the client data from the raw clientDataJSON the authenticator signed, not from the
+				// copy the browser script parsed: the two are sent separately and only the raw bytes are
+				// covered by the signature.
 				return new CredentialsResponse
 				{
 					AuthenticatorData = ReadAuthenticatorData(authData, new AuthenticatorData
 					{
 						Base64 = result.authenticatorDataBase64
 					}),
-					ClientData = new ClientData
-					{
-						Challenge = FromBase64Url((string)result.clientData.challenge),
-						Origin = result.clientData.origin,
-						Base64 = result.clientDataBase64,
-						Type = result.clientData.type
-					},
+					ClientData = ParseClientData((string)result.clientDataBase64),
 					UserHandle = result.userHandle,
 					Signature = Convert.FromBase64String(result.signature),
 					SignatureCounter = ReadSignatureCounter(authData),
@@ -309,13 +326,21 @@ namespace Wisej.Ext.WebAuthn
 		/// <exception cref="FormatException"><paramref name="authenticatorDataBase64"/> or <paramref name="clientDataBase64"/> is not valid base64.</exception>
 		/// <exception cref="ArgumentNullException"><paramref name="publicKey"/>, <paramref name="authenticatorDataBase64"/> or <paramref name="clientDataBase64"/> is null.</exception>
 		/// <remarks>
+		/// <para>
 		/// Supported algorithms are <see cref="COSEAlgorithmIdentifier.ES256"/> and <see cref="COSEAlgorithmIdentifier.RS256"/>.
+		/// </para>
+		/// <para>
+		/// This method only checks the signature. It doesn't check that the signed client data holds the challenge issued
+		/// for this sign-in, the expected origin or the expected RP ID, so on its own it doesn't stop a replayed assertion.
+		/// Use <see cref="Verify(PublicKey, CredentialsResponse, string, string, string, bool)"/>, which makes those checks and then calls this method.
+		/// </para>
 		/// </remarks>
 		/// <example>
 		/// <code><![CDATA[
 		/// CredentialsResponse response = await WebAuthn.GetAsync(challenge, allowCredentials, 60000);
 		/// var publicKey = new PublicKey(LoadPublicKeyJson(userId));
 		///
+		/// // Prefer WebAuthn.Verify: it also checks the challenge, origin and RP ID.
 		/// bool valid = WebAuthn.Validate(
 		/// 	publicKey,
 		/// 	response.AuthenticatorData.Base64,
@@ -353,6 +378,146 @@ namespace Wisej.Ext.WebAuthn
 				default:
 					return false;
 			}
+		}
+
+		/// <summary>
+		/// Verifies an assertion returned by <see cref="GetAsync(string, PublicKeyCredentialDescriptor[], int)"/>: checks the signed
+		/// client data and authenticator data against the expected challenge, origin and relying party, and then validates the signature.
+		/// </summary>
+		/// <param name="publicKey">The public key stored at registration.</param>
+		/// <param name="response">The response returned by <see cref="GetAsync(string, PublicKeyCredentialDescriptor[], int)"/>.</param>
+		/// <param name="challenge">The base64-encoded challenge passed to <see cref="GetAsync(string, PublicKeyCredentialDescriptor[], int)"/> for this sign-in. Use a new random challenge for every sign-in.</param>
+		/// <param name="origin">The expected origin: scheme, host and port, for example "https://example.com".</param>
+		/// <param name="rpId">The relying party ID the credential was registered for, for example "example.com".</param>
+		/// <param name="requireUserVerification">True to also require the user verification flag (PIN or biometrics).</param>
+		/// <returns>True if every check passes and the signature is valid; otherwise false.</returns>
+		/// <exception cref="ArgumentNullException"><paramref name="publicKey"/> or <paramref name="response"/> is null, or <paramref name="challenge"/>, <paramref name="origin"/> or <paramref name="rpId"/> is null or empty.</exception>
+		/// <remarks>
+		/// <para>
+		/// Every check reads <see cref="ClientData.Base64"/> and <see cref="AuthenticatorData.Base64"/>, the bytes the authenticator
+		/// signed: the type is "webauthn.get", the challenge is the one issued, the origin matches, the assertion wasn't made in a
+		/// cross-origin frame, the RP ID hash is the SHA-256 of <paramref name="rpId"/>, the user was present and, when required,
+		/// verified. Then <see cref="Validate"/> checks the signature.
+		/// </para>
+		/// <para>
+		/// The signature counter isn't checked here, because it needs the value stored for the credential. When either
+		/// <see cref="CredentialsResponse.SignatureCounter"/> or the stored value isn't zero, the new value must be greater;
+		/// store it after a successful sign-in.
+		/// </para>
+		/// </remarks>
+		/// <example>
+		/// <code><![CDATA[
+		/// CredentialsResponse response = await WebAuthn.GetAsync(challenge, allowCredentials, 60000);
+		/// var publicKey = new PublicKey(LoadPublicKeyJson(userId));
+		///
+		/// if (!WebAuthn.Verify(publicKey, response, challenge, "https://example.com", "example.com", out string failure))
+		/// 	throw new UnauthorizedAccessException("Passkey sign-in failed: " + failure);
+		/// ]]></code>
+		/// </example>
+		public static bool Verify(
+			PublicKey publicKey,
+			CredentialsResponse response,
+			string challenge,
+			string origin,
+			string rpId,
+			bool requireUserVerification = false)
+		{
+			return Verify(publicKey, response, challenge, origin, rpId, out _, requireUserVerification);
+		}
+
+		/// <summary>
+		/// Verifies an assertion returned by <see cref="GetAsync(string, PublicKeyCredentialDescriptor[], int)"/> and returns the reason when it fails.
+		/// </summary>
+		/// <param name="publicKey">The public key stored at registration.</param>
+		/// <param name="response">The response returned by <see cref="GetAsync(string, PublicKeyCredentialDescriptor[], int)"/>.</param>
+		/// <param name="challenge">The base64-encoded challenge passed to <see cref="GetAsync(string, PublicKeyCredentialDescriptor[], int)"/> for this sign-in.</param>
+		/// <param name="origin">The expected origin: scheme, host and port, for example "https://example.com".</param>
+		/// <param name="rpId">The relying party ID the credential was registered for, for example "example.com".</param>
+		/// <param name="failure">The reason the verification failed, or null when it succeeded. Meant for logs, not for the user.</param>
+		/// <param name="requireUserVerification">True to also require the user verification flag (PIN or biometrics).</param>
+		/// <returns>True if every check passes and the signature is valid; otherwise false.</returns>
+		/// <exception cref="ArgumentNullException"><paramref name="publicKey"/> or <paramref name="response"/> is null, or <paramref name="challenge"/>, <paramref name="origin"/> or <paramref name="rpId"/> is null or empty.</exception>
+		/// <remarks>
+		/// See <see cref="Verify(PublicKey, CredentialsResponse, string, string, string, bool)"/>.
+		/// </remarks>
+		public static bool Verify(
+			PublicKey publicKey,
+			CredentialsResponse response,
+			string challenge,
+			string origin,
+			string rpId,
+			out string failure,
+			bool requireUserVerification = false)
+		{
+			if (publicKey == null)
+				throw new ArgumentNullException(nameof(publicKey));
+			if (response == null)
+				throw new ArgumentNullException(nameof(response));
+			if (String.IsNullOrEmpty(challenge))
+				throw new ArgumentNullException(nameof(challenge));
+			if (String.IsNullOrEmpty(origin))
+				throw new ArgumentNullException(nameof(origin));
+			if (String.IsNullOrEmpty(rpId))
+				throw new ArgumentNullException(nameof(rpId));
+
+			var expectedChallenge = FromBase64Url(challenge);
+			byte[] expectedRpIdHash;
+			using (var sha256 = SHA256.Create())
+				expectedRpIdHash = sha256.ComputeHash(Encoding.UTF8.GetBytes(rpId));
+
+			// parse the signed bytes again: the response object may have been modified after GetAsync returned it.
+			ClientData clientData;
+			byte[] authData;
+			try
+			{
+				clientData = ParseClientData(response.ClientData?.Base64);
+				authData = FromBase64(response.AuthenticatorData?.Base64);
+			}
+			catch (Exception)
+			{
+				failure = "The client data or the authenticator data is malformed.";
+				return false;
+			}
+
+			// the authenticator data is at least 37 bytes: RP ID hash (32), flags (1), signature counter (4).
+			if (authData == null || authData.Length < 37)
+			{
+				failure = "The client data or the authenticator data is malformed.";
+				return false;
+			}
+
+			var authenticatorData = ReadAuthenticatorData(authData, new AuthenticatorData());
+
+			if (clientData.Type != "webauthn.get")
+				failure = "The client data type is not \"webauthn.get\".";
+			else if (!FixedTimeEquals(clientData.Challenge, expectedChallenge))
+				failure = "The challenge is not the one issued for this sign-in.";
+			else if (!String.Equals(clientData.Origin, origin.TrimEnd('/'), StringComparison.Ordinal))
+				failure = "The origin does not match.";
+			else if (clientData.CrossOrigin)
+				failure = "The assertion was made in a cross-origin frame.";
+			else if (!FixedTimeEquals(authenticatorData.RPIDHash, expectedRpIdHash))
+				failure = "The RP ID hash does not match.";
+			else if (!authenticatorData.UserPresent)
+				failure = "The user presence flag is not set.";
+			else if (requireUserVerification && !authenticatorData.UserVerified)
+				failure = "The user verification flag is not set.";
+			else
+			{
+				bool valid;
+				try
+				{
+					valid = Validate(publicKey, response.AuthenticatorData.Base64, response.ClientData.Base64, response.Signature);
+				}
+				catch (Exception)
+				{
+					valid = false;
+				}
+
+				failure = valid ? null : "The signature is not valid.";
+			}
+
+			return failure == null;
 		}
 
 		/// <summary>
@@ -582,6 +747,57 @@ namespace Wisej.Ext.WebAuthn
 				case 3: s += "="; break;
 			}
 			return Convert.FromBase64String(s);
+		}
+
+		/// <summary>
+		/// Decodes a base64 value, or returns null when it's null or empty.
+		/// </summary>
+		private static byte[] FromBase64(string value)
+		{
+			return String.IsNullOrEmpty(value) ? null : Convert.FromBase64String(value);
+		}
+
+		/// <summary>
+		/// Compares two byte arrays in constant time.
+		/// </summary>
+		private static bool FixedTimeEquals(byte[] a, byte[] b)
+		{
+			if (a == null || b == null || a.Length != b.Length)
+				return false;
+
+			var diff = 0;
+			for (var i = 0; i < a.Length; i++)
+				diff |= a[i] ^ b[i];
+
+			return diff == 0;
+		}
+
+		/// <summary>
+		/// Builds the <see cref="ClientData"/> from the raw clientDataJSON returned by the browser.
+		/// </summary>
+		/// <remarks>
+		/// See: <see href="https://w3c.github.io/webauthn/#dictionary-client-data"/>.
+		/// </remarks>
+		/// <param name="clientDataBase64">The base64-encoded clientDataJSON.</param>
+		/// <returns>The client data; only <see cref="ClientData.Base64"/> is set when the value is empty.</returns>
+		private static ClientData ParseClientData(string clientDataBase64)
+		{
+			var clientData = new ClientData { Base64 = clientDataBase64 };
+
+			var bytes = FromBase64(clientDataBase64);
+			if (bytes == null)
+				return clientData;
+
+			var json = JSON.Parse(Encoding.UTF8.GetString(bytes));
+			clientData.Type = (string)json.type;
+			clientData.Origin = (string)json.origin;
+			clientData.CrossOrigin = json.crossOrigin == true;
+
+			var challenge = (string)json.challenge;
+			if (challenge != null)
+				clientData.Challenge = FromBase64Url(challenge);
+
+			return clientData;
 		}
 
 		/// <summary>

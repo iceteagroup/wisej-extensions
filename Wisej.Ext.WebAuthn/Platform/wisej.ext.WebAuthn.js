@@ -140,12 +140,16 @@ qx.Class.define("wisej.ext.WebAuthn", {
 			var authenticatorDataBase64;
 			var authenticatorData;
 			var attestationObject;
+			var attestationObjectBase64;
 			var signature;
 			var userHandle;
 
+			// the server reads the client data and the authenticator data from the raw
+			// base64 values; the parsed copies are only used here and for the public key.
 			switch (type) {
 				case "webauthn.create":
 
+					attestationObjectBase64 = this._arrayBufferToBase64(data.response.attestationObject);
 					attestationObject = CBOR.decode(data.response.attestationObject);
 					authenticatorDataBase64 = this._arrayBufferToBase64(attestationObject.authData);
 					authenticatorData = this._parseAuthenticatorData(attestationObject.authData);
@@ -172,7 +176,8 @@ qx.Class.define("wisej.ext.WebAuthn", {
 				clientDataBase64,
 				authenticatorData,
 				authenticatorAttachment,
-				authenticatorDataBase64
+				authenticatorDataBase64,
+				attestationObjectBase64
 			};
 		},
 

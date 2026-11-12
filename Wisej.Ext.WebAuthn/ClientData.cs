@@ -25,17 +25,23 @@ namespace Wisej.Ext.WebAuthn
 	/// The client data represents the contextual bindings of both the WebAuthn Relying Party and the client.
 	/// </summary>
 	/// <remarks>
-	/// Returned in <see cref="CredentialsResponse.ClientData"/>. <see cref="Base64"/> is only set by <see cref="WebAuthn.GetAsync(string, PublicKeyCredentialDescriptor[], int)"/>.
+	/// Returned in <see cref="CredentialsResponse.ClientData"/> by <see cref="WebAuthn.CreateAsync"/> and
+	/// <see cref="WebAuthn.GetAsync(string, PublicKeyCredentialDescriptor[], int)"/>.
+	/// <see cref="Type"/>, <see cref="Origin"/>, <see cref="Challenge"/> and <see cref="CrossOrigin"/> are read on the server
+	/// from <see cref="Base64"/>, the raw clientDataJSON the authenticator signed. They can be trusted only once the signature
+	/// is checked: <see cref="WebAuthn.Verify(PublicKey, CredentialsResponse, string, string, string, bool)"/> checks them and the signature.
 	/// See <see href="https://w3c.github.io/webauthn/#dictionary-client-data"/>.
 	/// </remarks>
 	/// <example>
 	/// <code><![CDATA[
 	/// CredentialsResponse response = await WebAuthn.GetAsync(challenge, allowCredentials, 60000);
-	/// ClientData clientData = response.ClientData;
 	///
-	/// // Reject responses that were not produced for this operation or origin.
-	/// if (clientData.Type != "webauthn.get" || clientData.Origin != "https://example.com")
-	/// 	throw new InvalidOperationException("Unexpected client data.");
+	/// // Verify checks the type, challenge, origin and cross-origin flag, the RP ID and the signature.
+	/// if (!WebAuthn.Verify(publicKey, response, challenge, "https://example.com", "example.com"))
+	/// 	throw new UnauthorizedAccessException("Passkey sign-in failed.");
+	///
+	/// // From here on the values are the ones the authenticator signed.
+	/// ClientData clientData = response.ClientData;
 	/// ]]></code>
 	/// </example>
 	[ApiCategory("WebAuthn")]
@@ -61,6 +67,14 @@ namespace Wisej.Ext.WebAuthn
         /// The challenge returned from the client.
         /// </summary>
         public byte[] Challenge { get; set; }
+
+        /// <summary>
+        /// True when the request was made from a cross-origin iframe.
+        /// </summary>
+        /// <remarks>
+        /// See: <see href="https://w3c.github.io/webauthn/#dom-collectedclientdata-crossorigin"/>.
+        /// </remarks>
+        public bool CrossOrigin { get; set; }
 
         /// <summary>
         /// The client data in base64 format.
