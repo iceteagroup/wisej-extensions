@@ -82,6 +82,7 @@ namespace Wisej.Ext.WebAuthn
 		/// and <see cref="AuthenticatorData.Base64"/>). Check that <see cref="ClientData.Type"/> is "webauthn.create" and that
 		/// <see cref="ClientData.Challenge"/> and <see cref="ClientData.Origin"/> match this registration before storing the credential.
 		/// <see cref="CredentialsResponse.AttestationObject"/> holds the raw attestation object for applications that verify attestation.
+		/// Nothing else signs these values at registration.
 		/// </para>
 		/// </remarks>
 		/// <example>
@@ -165,7 +166,9 @@ namespace Wisej.Ext.WebAuthn
 			}
 			else
 			{
-				var authData = Convert.FromBase64String((string)result.authenticatorDataBase64);
+				// null when a cached browser script from before this version didn't send it: the flags, RP ID hash
+				// and counter then stay unset, as before.
+				var authData = FromBase64((string)result.authenticatorDataBase64);
 
 				// read the client data from the raw clientDataJSON, not from the copy the browser script parsed.
 				// The public key comes from the attested credential data.

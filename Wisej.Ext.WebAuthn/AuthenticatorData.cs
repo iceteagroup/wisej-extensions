@@ -29,8 +29,11 @@ namespace Wisej.Ext.WebAuthn
 	/// <see cref="WebAuthn.CreateAsync"/> and <see cref="WebAuthn.GetAsync(string, PublicKeyCredentialDescriptor[], int)"/> fill
 	/// <see cref="RPIDHash"/>, the flags (<see cref="UserPresent"/>, <see cref="UserVerified"/>, <see cref="BackupEligibility"/>,
 	/// <see cref="BackupState"/>) and <see cref="Base64"/>; only <see cref="WebAuthn.CreateAsync"/> fills <see cref="PublicKey"/>.
-	/// <see cref="RPIDHash"/> and the flags are read on the server from <see cref="Base64"/>, the signed authenticator data
-	/// (the flags are byte 32).
+	/// <see cref="RPIDHash"/> and the flags are read on the server from <see cref="Base64"/>, the raw authenticator data
+	/// (the flags are byte 32). After <see cref="WebAuthn.GetAsync(string, PublicKeyCredentialDescriptor[], int)"/> these are the
+	/// bytes the assertion signature covers, which <see cref="WebAuthn.Verify(PublicKey, CredentialsResponse, string, string, string, bool)"/>
+	/// checks. After <see cref="WebAuthn.CreateAsync"/> nothing signs them unless the application verifies the attestation
+	/// statement in <see cref="CredentialsResponse.AttestationObject"/>.
 	/// See <see href="https://w3c.github.io/webauthn/#sctn-authenticator-data"/>.
 	/// </remarks>
 	/// <example>
