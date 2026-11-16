@@ -32,7 +32,7 @@ namespace Wisej.Ext.WebAuthn
 	public class RelyingParty
 	{
 		/// <summary>
-		/// The user handle of the user account.
+		/// The Relying Party identifier (RP ID), typically the domain of the application.
 		/// </summary>
 		public string ID { get; set; }
 
@@ -44,8 +44,8 @@ namespace Wisej.Ext.WebAuthn
 		/// <summary>
 		/// Creates a new instance of <see cref="RelyingParty"/> with the given configuration.
 		/// </summary>
-		/// <param name="id">The RP ID.</param>
-		/// <param name="name">The RP name.</param>
+		/// <param name="id">The RP ID: the domain of the application (e.g. "example.com"). It must match the current origin or a registrable suffix of it.</param>
+		/// <param name="name">The human-palatable name of the Relying Party, shown to the user.</param>
 		public RelyingParty(string id, string name)
         {
             this.ID = id;

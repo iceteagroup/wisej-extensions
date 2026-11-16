@@ -183,7 +183,9 @@ function encode(value) {
   return ret;
 }
 
-function decode(data, tagger, simpleValue) {
+// consumed: optional object that receives the end offset of the first item in consumed.offset;
+// when given, data may contain more bytes after that item (used for the WebAuthn extension outputs).
+function decode(data, tagger, simpleValue, consumed) {
   var dataView = new DataView(data);
   var offset = 0;
   
@@ -389,7 +391,9 @@ function decode(data, tagger, simpleValue) {
   }
 
   var ret = decodeItem();
-  if (offset !== data.byteLength)
+  if (consumed)
+    consumed.offset = offset;
+  else if (offset !== data.byteLength)
     throw "Remaining bytes";
   return ret;
 }
