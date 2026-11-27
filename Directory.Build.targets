@@ -1,0 +1,14 @@
+<Project>
+	<!--
+		Each extension's PostBuild xcopies its dll and xml into the shared ..\bin\$(TargetFramework) folder.
+		Under a parallel build (msbuild /m) two of those xcopys can try to create that folder at the same time.
+		The one that loses copies nothing ("Unable to create directory", "0 File(s) copied"), and the build
+		goes on, because Exec only sees the exit code of the last line (the xml copy).
+		MakeDir does not fail when the folder already exists, so creating the folder here first leaves the
+		xcopys nothing to create. The folder is bin\$(TargetFramework) next to this file, which is ..\bin
+		for the extension projects one level down.
+	-->
+	<Target Name="CreateSharedBinFolder" BeforeTargets="PostBuild" Condition="'$(TargetFramework)' != ''">
+		<MakeDir Directories="$(MSBuildThisFileDirectory)bin\$(TargetFramework)" />
+	</Target>
+</Project>
