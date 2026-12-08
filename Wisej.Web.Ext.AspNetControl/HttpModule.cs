@@ -21,6 +21,7 @@ using System;
 using System.Collections;
 using System.ComponentModel;
 using System.IO;
+using System.Threading;
 using System.Web;
 using System.Web.Caching;
 using System.Web.Hosting;
@@ -61,8 +62,15 @@ namespace Wisej.Web.Ext.AspNetControl
 		/// </example>
 		public void Init(HttpApplication app)
 		{
-			HostingEnvironment.RegisterVirtualPathProvider(new WisejVirtualPathProvider());
+			// ASP.NET pools HttpApplication instances and calls Init() on a new module
+			// instance for each one, while the virtual path provider chain is shared by
+			// the whole application domain: register our provider only once.
+			if (Interlocked.Exchange(ref _providerRegistered, 1) == 0)
+				HostingEnvironment.RegisterVirtualPathProvider(new WisejVirtualPathProvider());
 		}
+
+		// 1 when the virtual path provider has been registered in this application domain.
+		private static int _providerRegistered;
 
 		/// <summary>
 		/// Disposes resources associated with the module.
