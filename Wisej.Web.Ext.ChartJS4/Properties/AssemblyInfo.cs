@@ -48,4 +48,4 @@ using System.Runtime.InteropServices;
 //      Revision
 //
 [assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("4.2.0.3")]
+[assembly: AssemblyFileVersion("4.2.1.1")]
