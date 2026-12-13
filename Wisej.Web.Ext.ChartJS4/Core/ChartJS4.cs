@@ -71,7 +71,9 @@ namespace Wisej.Web.Ext.ChartJS4
 		private static readonly JsonSerializerOptions _jsonOptions = new JsonSerializerOptions
 		{
 			PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-			DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault,
+			// only null members are left out: a 0 or false in a data point or in an anonymous options object
+			// is a value the application set. The typed models declare their own condition on each property.
+			DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
 			WriteIndented = true,
 			Converters = { new ColorJsonConverter(), new ChartDataSetConverter(), new ChartNaNJsonConverter() },
 			Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
