@@ -60,8 +60,22 @@ this.init = function () {
 }
 
 this.update = function (options, old) {
-	this.map.setValues(options);
-	//this.map.setOptions(options);
+
+	// the server sends all the options whenever one of them changes: apply only the ones
+	// that changed. The map keeps its own state (the center after centerMap, a marker or
+	// panning, the zoom level set by the user), which an unchanged option must not reset.
+	var changed = {};
+	var hasChanges = false;
+	old = old || {};
+	for (var name in options) {
+		if (JSON.stringify(options[name]) !== JSON.stringify(old[name])) {
+			changed[name] = options[name];
+			hasChanges = true;
+		}
+	}
+
+	if (hasChanges)
+		this.map.setValues(changed);
 }
 
 /**
