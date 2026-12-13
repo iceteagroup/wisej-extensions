@@ -106,7 +106,7 @@ namespace Wisej.Web.Ext.ChartJS4.Models
 		/// ]]></code>
 		/// </example>
 		[JsonPropertyName("display")]
-		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+		[JsonIgnore(Condition = JsonIgnoreCondition.Never)]
 		[DefaultValue(true)]
 		[Description("Display the axis?")]
 		public bool Display
