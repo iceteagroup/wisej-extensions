@@ -233,4 +233,27 @@ qx.Class.define("wisej.web.extender.speech.SpeechRecognition", {
 		},
 	},
 
+	destruct: function () {
+
+		// stop listening: without this the browser's recognition object outlives
+		// the component and its end handler keeps restarting the recognition.
+		var recognition = this.__recognition;
+		if (recognition) {
+
+			this.__recognition = null;
+
+			recognition.onend = null;
+			recognition.onerror = null;
+			recognition.onstart = null;
+			recognition.onresult = null;
+			recognition.onnomatch = null;
+			recognition.onspeechend = null;
+			recognition.onspeechstart = null;
+
+			try {
+				recognition.abort();
+			} catch (ex) { }
+		}
+	},
+
 });
