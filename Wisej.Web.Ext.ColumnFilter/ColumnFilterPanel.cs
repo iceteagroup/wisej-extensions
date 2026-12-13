@@ -182,10 +182,11 @@ namespace Wisej.Web.Ext.ColumnFilter
 
 				if (button != null)
 				{
+					// the button gets a copy of the image: the buttons must not share one Image instance.
 					if (panel.OnApplyFilter())
 					{
 						if (columnFilter.FilteredImage != null)
-							button.Image = columnFilter.FilteredImage;
+							button.Image = new System.Drawing.Bitmap(columnFilter.FilteredImage);
 						else if (columnFilter.FilteredImageSource?.Length > 0)
 							button.ImageSource = columnFilter.FilteredImageSource;
 
@@ -194,7 +195,7 @@ namespace Wisej.Web.Ext.ColumnFilter
 					else
 					{
 						if (columnFilter.Image != null)
-							button.Image = columnFilter.Image;
+							button.Image = new System.Drawing.Bitmap(columnFilter.Image);
 						else if (columnFilter.ImageSource.Length > 0)
 							button.ImageSource = columnFilter.ImageSource;
 
