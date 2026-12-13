@@ -23,6 +23,16 @@ this.init = function (options) {
 	options.timezone = "local";
 	options.height = this.getHeight();
 
+	// without a fixed "now" the calendar follows the clock: the server sends its UTC offset
+	// and the current time is read here, as the wall-clock time of the server.
+	if (options.nowUtcOffset != null) {
+		var nowUtcOffset = options.nowUtcOffset;
+		options.now = function () {
+			return moment().utcOffset(nowUtcOffset).format("YYYY-MM-DDTHH:mm:ss.SSS");
+		};
+	}
+	delete options.nowUtcOffset;
+
 	var me = this;
 
 	if (qx.core.Environment.get("qx.rtl.supported"))
