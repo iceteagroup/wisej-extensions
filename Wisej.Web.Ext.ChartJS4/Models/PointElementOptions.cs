@@ -66,7 +66,7 @@ namespace Wisej.Web.Ext.ChartJS4.Models
 		/// ]]></code>
 		/// </example>
 		[JsonPropertyName("radius")]
-		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+		[JsonIgnore(Condition = JsonIgnoreCondition.Never)]
 		[DefaultValue(3)]
 		[Description("Point radius.")]
 		public int Radius
@@ -172,7 +172,7 @@ namespace Wisej.Web.Ext.ChartJS4.Models
 		/// ]]></code>
 		/// </example>
 		[JsonPropertyName("borderWidth")]
-		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+		[JsonIgnore(Condition = JsonIgnoreCondition.Never)]
 		[DefaultValue(1)]
 		[Description("Point border width.")]
 		public int BorderWidth
