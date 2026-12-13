@@ -19,7 +19,6 @@
 
 using Amazon;
 using Amazon.S3;
-using Amazon.S3.IO;
 using Amazon.S3.Model;
 using System;
 using System.Collections.Generic;
@@ -27,7 +26,9 @@ using System.ComponentModel;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using Wisej.Core;
 
 namespace Wisej.Ext.FileSystem
@@ -223,7 +224,7 @@ namespace Wisej.Ext.FileSystem
 				BucketName = this.BucketName,
 				ContentBody = ""
 			};
-			S3.PutObject(putRequest);
+			Run(() => S3.PutObjectAsync(putRequest));
 		}
 
 		/// <summary>
@@ -261,7 +262,7 @@ namespace Wisej.Ext.FileSystem
 				Key = path,
 				BucketName = this.BucketName,
 			};
-			S3.DeleteObject(deleteRequest);
+			Run(() => S3.DeleteObjectAsync(deleteRequest));
 		}
 
 		/// <summary>
@@ -289,7 +290,7 @@ namespace Wisej.Ext.FileSystem
 				Key = path,
 				BucketName = this.BucketName,
 			};
-			S3.DeleteObject(deleteRequest);
+			Run(() => S3.DeleteObjectAsync(deleteRequest));
 		}
 
 		/// <summary>
@@ -359,7 +360,7 @@ namespace Wisej.Ext.FileSystem
 				Key = path,
 				BucketName = this.BucketName
 			};
-			var response = S3.GetObjectMetadata(request);
+			var response = Run(() => S3.GetObjectMetadataAsync(request));
 			this.cache[path] = response;
 
 			return response.LastModified;
@@ -386,8 +387,7 @@ namespace Wisej.Ext.FileSystem
 
 			path = MapPath(path);
 			path = path.Substring(this.BucketName.Length + 1);
-			var info = new S3FileInfo(S3, this.BucketName, path);
-			return info.Exists;
+			return ObjectExists(path);
 		}
 
 		/// <summary>
@@ -461,7 +461,7 @@ namespace Wisej.Ext.FileSystem
 				Key = path,
 				BucketName = this.BucketName
 			};
-			var response = S3.GetObjectMetadata(request);
+			var response = Run(() => S3.GetObjectMetadataAsync(request));
 			this.cache[path] = response;
 
 			return response.Headers.ContentLength;
@@ -492,10 +492,9 @@ namespace Wisej.Ext.FileSystem
 
 			path = MapPath(path);
 			path = path.Substring(this.BucketName.Length + 1);
-			var newPath = Path.GetDirectoryName(path) + "/" + newName;
+			var newPath = GetParentKey(path) + newName;
 
-			var info = new S3FileInfo(S3, this.BucketName, path);
-			info.MoveTo(this.BucketName, newPath);
+			MoveObject(path, newPath);
 		}
 
 		/// <summary>
@@ -522,10 +521,29 @@ namespace Wisej.Ext.FileSystem
 
 			path = MapPath(path);
 			path = path.Substring(this.BucketName.Length + 1) + "/";
-			var newPath = Path.GetDirectoryName(path) + "/" + newName + "/";
+			var newPath = GetParentKey(path.Substring(0, path.Length - 1)) + newName + "/";
 
-			var info = new S3FileInfo(S3, this.BucketName, path);
-			info.MoveTo(this.BucketName, newPath);
+			if (ObjectExists(newPath))
+				throw new IOException("The directory already exists: " + newPath);
+
+			// S3 has no directories: move the marker object and every object stored under the prefix.
+			var request = new ListObjectsRequest()
+			{
+				Prefix = path,
+				BucketName = this.BucketName
+			};
+			ListObjectsResponse response;
+			do
+			{
+				response = Run(() => S3.ListObjectsAsync(request));
+				if (response.S3Objects == null || response.S3Objects.Count == 0)
+					break;
+
+				// the moved objects leave the prefix, so the next request starts from the top again.
+				foreach (var o in response.S3Objects)
+					MoveObject(o.Key, newPath + o.Key.Substring(path.Length), true);
+
+			} while (response.IsTruncated == true);
 		}
 
 		/// <summary>
@@ -670,18 +688,44 @@ namespace Wisej.Ext.FileSystem
 			path = path.Substring(this.BucketName.Length + 1);
 			if (mode == FileMode.Open && access == FileAccess.Read)
 			{
-				var info = new S3FileInfo(S3, this.BucketName, path);
-				return info.OpenRead();
+				// the response stream reads from the connection; disposing it releases the connection.
+				var request = new GetObjectRequest()
+				{
+					Key = path,
+					BucketName = this.BucketName
+				};
+				return Run(() => S3.GetObjectAsync(request)).ResponseStream;
 			}
 			else if (mode == FileMode.Open && access == FileAccess.Write)
 			{
-				var info = new S3FileInfo(S3, this.BucketName, path);
-				return info.OpenWrite();
+				// start from the current content, when there is any, as a file opened for writing does.
+				var stream = new S3WriteStream(this, path);
+				if (ObjectExists(path))
+				{
+					var request = new GetObjectRequest()
+					{
+						Key = path,
+						BucketName = this.BucketName
+					};
+					using (var response = Run(() => S3.GetObjectAsync(request)))
+						response.ResponseStream.CopyTo(stream);
+
+					stream.Position = 0;
+				}
+				return stream;
 			}
 			else if (mode == FileMode.Create || mode == FileMode.CreateNew && access == FileAccess.Write)
 			{
-				var info = new S3FileInfo(S3, this.BucketName, path);
-				return info.Create();
+				// create the (empty) object right away; the content is uploaded when the stream is closed.
+				var putRequest = new PutObjectRequest()
+				{
+					Key = path,
+					BucketName = this.BucketName,
+					ContentBody = ""
+				};
+				Run(() => S3.PutObjectAsync(putRequest));
+
+				return new S3WriteStream(this, path);
 			}
 
 			throw new NotSupportedException();
@@ -779,6 +823,104 @@ namespace Wisej.Ext.FileSystem
 			set;
 		}
 
+		// Runs an S3 request and waits for it. The SDK for .NET (Core) has only the asynchronous
+		// methods; the task runs on the thread pool so that waiting cannot deadlock on a synchronization context.
+		private static T Run<T>(Func<Task<T>> request)
+		{
+			return Task.Run(request).GetAwaiter().GetResult();
+		}
+
+		// Returns true when the bucket has an object with the specified key.
+		private bool ObjectExists(string key)
+		{
+			try
+			{
+				var request = new GetObjectMetadataRequest()
+				{
+					Key = key,
+					BucketName = this.BucketName
+				};
+				Run(() => S3.GetObjectMetadataAsync(request));
+				return true;
+			}
+			catch (AmazonS3Exception ex)
+			{
+				if (ex.StatusCode == HttpStatusCode.NotFound)
+					return false;
+
+				throw;
+			}
+		}
+
+		// Returns the key prefix of the parent of the specified key: "" or a prefix that ends with "/".
+		private static string GetParentKey(string key)
+		{
+			var index = key.LastIndexOf('/');
+			return index < 0 ? "" : key.Substring(0, index + 1);
+		}
+
+		// Moves an object to a new key in the same bucket: S3 can only copy and delete.
+		private void MoveObject(string key, string newKey, bool overwrite = false)
+		{
+			if (!overwrite && ObjectExists(newKey))
+				throw new IOException("The file already exists: " + newKey);
+
+			var copyRequest = new CopyObjectRequest()
+			{
+				SourceBucket = this.BucketName,
+				SourceKey = key,
+				DestinationBucket = this.BucketName,
+				DestinationKey = newKey
+			};
+			Run(() => S3.CopyObjectAsync(copyRequest));
+
+			var deleteRequest = new DeleteObjectRequest()
+			{
+				Key = key,
+				BucketName = this.BucketName,
+			};
+			Run(() => S3.DeleteObjectAsync(deleteRequest));
+		}
+
+		// Keeps the written content in memory and uploads it as one object when the stream is closed.
+		private class S3WriteStream : MemoryStream
+		{
+			private string key;
+			private bool uploaded;
+			private S3FileSystemProvider provider;
+
+			public S3WriteStream(S3FileSystemProvider provider, string key)
+			{
+				this.key = key;
+				this.provider = provider;
+			}
+
+			protected override void Dispose(bool disposing)
+			{
+				try
+				{
+					if (disposing && !this.uploaded)
+					{
+						this.uploaded = true;
+						this.Position = 0;
+
+						var putRequest = new PutObjectRequest()
+						{
+							Key = this.key,
+							BucketName = this.provider.BucketName,
+							InputStream = this,
+							AutoCloseStream = false
+						};
+						Run(() => this.provider.S3.PutObjectAsync(putRequest));
+					}
+				}
+				finally
+				{
+					base.Dispose(disposing);
+				}
+			}
+		}
+
 		// Returns a list of S3Objects that match the requested arguments.
 		private IEnumerable<S3Object> GetObjects(string path, string pattern, bool deep)
 		{
@@ -792,12 +934,12 @@ namespace Wisej.Ext.FileSystem
 				Prefix = prefix,
 				BucketName = this.BucketName
 			};
-			var response = S3.ListObjects(request);
+			var response = Run(() => S3.ListObjectsAsync(request));
 
 			// filter the response.
 			var wildcard = WildcardToRegex(pattern);
 			var levelMatch = prefix.Count(c => c == '/');
-			var list  = response.S3Objects.Where((o)=>
+			var list  = (response.S3Objects ?? new List<S3Object>()).Where((o)=>
 				{
 					// same as prefix?
 					if (o.Key == prefix)

@@ -26,6 +26,7 @@
     -->
     <dependencies>
       <dependency id="Wisej-4" version="$version$" />
+      <dependency id="AWSSDK.S3" version="3.7.511.8" />
     </dependencies>
   </metadata>
   <files>

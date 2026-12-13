@@ -9,14 +9,7 @@
     <FileVersion>4.1.8.1</FileVersion>
   </PropertyGroup>
   <ItemGroup>
-    <Reference Include="AWSSDK.Core">
-      <HintPath>lib\AWSSDK.Core.dll</HintPath>
-    </Reference>
-    <Reference Include="AWSSDK.S3">
-      <HintPath>lib\AWSSDK.S3.dll</HintPath>
-    </Reference>
-  </ItemGroup>
-  <ItemGroup>
+    <PackageReference Include="AWSSDK.S3" Version="3.7.511.8" />
     <PackageReference Include="$(WisejPackageName)" Version="$(WisejVersion)" />
   </ItemGroup>
   <Target Name="PostBuild" AfterTargets="PostBuildEvent">
