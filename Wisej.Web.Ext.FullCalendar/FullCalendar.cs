@@ -2063,7 +2063,15 @@ namespace Wisej.Web.Ext.FullCalendar
 			options.eventBackgroundColor = this.EventBackgroundColor;
 			options.eventBorderColor = this.EventBorderColor;
 			options.eventTextColor = this.EventTextColor;
-			options.now = this.TodayDate;
+
+			// the current time must not be written into the script: it differs on every call, so every update
+			// would send a new script and the client would destroy and recreate the calendar. Without a fixed
+			// TodayDate the client reads the clock itself and shifts it to the UTC offset of the server.
+			if (this._todayDateSet)
+				options.now = this._todayDate;
+			else
+				options.nowUtcOffset = (int)TimeZoneInfo.Local.GetUtcOffset(DateTime.Now).TotalMinutes;
+
 			options.defaultDate = this.CurrentDate;
 			options.nowIndicator = this.ShowCurrentTime;
 			options.noEventsMessage = this.NoEventsMessage;
