@@ -650,7 +650,41 @@ namespace Wisej.Web.Ext.Barcode
 			renderer.Foreground = ResolveColor(this.ForeColor);
 			renderer.TextFont = this.Font;
 
-			return barcode.Write(this.Text);
+			// the encoders store the text as ISO-8859-1 unless they are told otherwise, and that encoding replaces
+			// every other character without an error (with "?" or with a similar Latin letter). A QR code can hold
+			// UTF-8 and says so in the symbol; an Aztec code written here cannot say it, so a reader would show
+			// other characters. The writer and its options are kept between calls: reset the hint first.
+			var text = this.Text;
+			var hints = barcode.Options.Hints;
+			hints.Remove(ZXing.EncodeHintType.CHARACTER_SET);
+			if (!IsLatin1(text))
+			{
+				switch (this.BarcodeType)
+				{
+					case BarcodeType.QR:
+						hints[ZXing.EncodeHintType.CHARACTER_SET] = "UTF-8";
+						break;
+
+					case BarcodeType.Aztec:
+						throw new ArgumentException("The text contains characters outside of ISO-8859-1 (Latin-1) that can't be encoded in an Aztec barcode.");
+				}
+			}
+
+			return barcode.Write(text);
+		}
+
+		// returns true when every character of the text exists in ISO-8859-1.
+		private static bool IsLatin1(string text)
+		{
+			if (text != null)
+			{
+				foreach (var c in text)
+				{
+					if (c > 0xFF)
+						return false;
+				}
+			}
+			return true;
 		}
 		private ZXing.BarcodeWriter barcode = new ZXing.BarcodeWriter();
 
