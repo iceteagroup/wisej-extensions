@@ -18,6 +18,7 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 
 namespace Wisej.Web.Ext.ColumnFilter
@@ -135,7 +136,12 @@ namespace Wisej.Web.Ext.ColumnFilter
 
 		private void PopulateList()
 		{
-			var selection = this.items.Text;
+			// remember the checked values as they are, not joined into the Text of the list:
+			// a value can contain the separator that Text splits on.
+			var selection = new HashSet<string>();
+			foreach (var item in this.items.CheckedItems)
+				selection.Add(this.items.GetItemText(item));
+
 			this.items.Items.Clear();
 
 			var column = this.DataGridViewColumn;
@@ -185,7 +191,9 @@ namespace Wisej.Web.Ext.ColumnFilter
 				}
 			}
 
-			this.items.Text = selection;
+			for (var index = 0; index < filterItems.Count; index++)
+				this.items.SetItemChecked(index, selection.Contains(this.items.GetItemText(filterItems[index])));
+
 			this.items.Sorted = this.SortItems;
 		}
 
