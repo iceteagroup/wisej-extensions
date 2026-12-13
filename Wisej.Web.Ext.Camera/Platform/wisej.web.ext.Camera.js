@@ -367,6 +367,12 @@ qx.Class.define("wisej.web.ext.Camera", {
 
 					// bind to the video element.
 					me._bindStream(stream);
+				}, function (error) {
+
+					// the browser refused the camera (permission denied, no device,
+					// device in use): report it through the error event.
+					if (!me.isDisposed())
+						me.handleError(error);
 				});
 		},
 
