@@ -408,10 +408,13 @@ namespace Wisej.Ext.Geolocation
 			base.OnWebRender((object)config);
 
 			config.className = "wisej.ext.Geolocation";
-			config.activeWatch = this.ActiveWatch;
 			config.highAccuracy = this.EnableHighAccuracy;
 			config.timeout = this.Timeout;
 			config.maxAge = this.MaximumAge;
+
+			// activeWatch goes last: the client applies the properties in this order
+			// and starts the watch with the options it has at that moment.
+			config.activeWatch = this.ActiveWatch;
 
 			WiredEvents events = new WiredEvents();
 			events.Add("positionChanged(Data)", "callback(Data)");
