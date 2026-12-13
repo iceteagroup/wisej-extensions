@@ -353,9 +353,9 @@ namespace Wisej.Web.Ext.ColumnFilter
 			if (cmbOperator.SelectedIndex > -1)
 			{
 				if (cbMatchCase.Checked)
-					condition = GetStrCondition(value, "(\"" + this.txtValue.Text + "\")", cmbOperator.SelectedItem.ToString());
+					condition = GetStrCondition(value, Quote(this.txtValue.Text), cmbOperator.SelectedItem.ToString());
 				else
-					condition = GetStrCondition(value, "(\"" + this.txtValue.Text.ToUpper() + "\")", cmbOperator.SelectedItem.ToString());
+					condition = GetStrCondition(value, Quote(this.txtValue.Text.ToUpper()), cmbOperator.SelectedItem.ToString());
 
 				where = AppendCondition(condition, "", where);
 			}
@@ -382,9 +382,9 @@ namespace Wisej.Web.Ext.ColumnFilter
 						if (cmb.SelectedIndex > -1)
 						{
 							if (cbMatchCase.Checked)
-								condition = GetStrCondition(value, "(\"" + txt.Text + "\")", cmb.SelectedItem.ToString());
+								condition = GetStrCondition(value, Quote(txt.Text), cmb.SelectedItem.ToString());
 							else
-								condition = GetStrCondition(value, "(\"" + txt.Text.ToUpper() + "\")", cmb.SelectedItem.ToString());
+								condition = GetStrCondition(value, Quote(txt.Text.ToUpper()), cmb.SelectedItem.ToString());
 
 							where = AppendCondition(condition, LogicalOperator, where);
 						}
@@ -398,6 +398,13 @@ namespace Wisej.Web.Ext.ColumnFilter
 				}
 			}
 			return where;
+		}
+
+		// Writes the text as a string literal of the filter expression. A backslash or a double quote
+		// in the text would otherwise start an escape sequence or end the literal.
+		private static string Quote(string text)
+		{
+			return "(\"" + text.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\")";
 		}
 
 		private string AppendCondition(string condition, string LogicalOperator, string where)
