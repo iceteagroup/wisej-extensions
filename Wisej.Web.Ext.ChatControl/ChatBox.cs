@@ -428,9 +428,28 @@ namespace Wisej.Web.Ext.ChatControl
 		[Description("Gets or sets the color of the text in the message text box.")]
 		public override Color ForeColor
 		{
-			get => this.textBoxMessage.ForeColor;
+			get
+			{
+				// the message text box is a child of this control: when neither the text box
+				// nor its theme appearance defines a text color, it asks its parents and the
+				// request comes back here. Answer the nested read with the inherited color
+				// of this control instead of asking the text box again.
+				if (this._readingForeColor)
+					return base.ForeColor;
+
+				this._readingForeColor = true;
+				try
+				{
+					return this.textBoxMessage.ForeColor;
+				}
+				finally
+				{
+					this._readingForeColor = false;
+				}
+			}
 			set => this.textBoxMessage.ForeColor = value;
 		}
+		private bool _readingForeColor;
 
 		/// <summary>
 		/// Returns or sets the background color of the message input text box.
