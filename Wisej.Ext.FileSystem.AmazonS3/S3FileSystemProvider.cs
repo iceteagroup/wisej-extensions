@@ -934,12 +934,29 @@ namespace Wisej.Ext.FileSystem
 				Prefix = prefix,
 				BucketName = this.BucketName
 			};
-			var response = Run(() => S3.ListObjectsAsync(request));
+
+			// S3 returns a limited number of keys in a response: read all the pages.
+			var objects = new List<S3Object>();
+			ListObjectsResponse response;
+			do
+			{
+				response = Run(() => S3.ListObjectsAsync(request));
+				if (response.S3Objects == null || response.S3Objects.Count == 0)
+					break;
+
+				objects.AddRange(response.S3Objects);
+
+				// without a delimiter the response has no next marker: the next page starts after the last key.
+				request.Marker = String.IsNullOrEmpty(response.NextMarker)
+					? response.S3Objects[response.S3Objects.Count - 1].Key
+					: response.NextMarker;
+
+			} while (response.IsTruncated == true);
 
 			// filter the response.
 			var wildcard = WildcardToRegex(pattern);
 			var levelMatch = prefix.Count(c => c == '/');
-			var list  = (response.S3Objects ?? new List<S3Object>()).Where((o)=>
+			var list  = objects.Where((o)=>
 				{
 					// same as prefix?
 					if (o.Key == prefix)
