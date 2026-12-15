@@ -80,6 +80,9 @@ this.init = function () {
 		// inform the server widget that the editor is ready.
 		me.fireWidgetEvent("load");
 
+		// the editor exists now: let the server raise Load and send the queued calls.
+		me.fireEvent("loaded");
+
 		// inform the designer that we are ready to be rendered.
 		if (wisej.web.DesignMode) {
 			me.fireEvent("render");

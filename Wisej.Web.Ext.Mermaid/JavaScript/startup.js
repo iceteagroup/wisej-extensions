@@ -30,7 +30,11 @@ this.update = function (options) {
  */
 this._onInitialized = function () {
 
-  // do nothing here.
+  // "render" is fired later, but the server still has to learn
+  // that the widget exists: it raises Load and sends the queued calls then.
+  qx.event.Timer.once(function () {
+    this.fireEvent("loaded");
+  }, this, 1);
 }
 
 // Handle pointer down events on the diagram elements to fire "elementClick" with details about the clicked element and its parents (nodes, edges, etc.). 
