@@ -140,7 +140,7 @@ namespace Wisej.Web.Ext.ViewBuilder
 					var parseEvent = eventDescriptors.Find("Parse", false);
 					var formatEvent = eventDescriptors.Find("Format", false);
 
-					var parseHandler = ResolveEventHandler(b.Target, parseEvent, b.OnFormatHandler);
+					var parseHandler = ResolveEventHandler(b.Target, parseEvent, b.OnParseHandler);
 					var formatHandler = ResolveEventHandler(b.Target, formatEvent, b.OnFormatHandler);
 
 					if (formatHandler != null)
