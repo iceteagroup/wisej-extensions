@@ -203,6 +203,10 @@ qx.Class.define("wisej.web.ext.PullToRefresh", {
 
 			this._focusedControl = target;
 			this._startY = e.getDocumentTop();
+
+			// a press without a move is not a pull: don't compare the end
+			// position of the previous gesture with this start position.
+			this._endY = this._startY;
 			
 			target.getApplicationRoot().addListener("pointerup", this._onPointerUp, this);
 			target.getApplicationRoot().addListener("pointermove", this._onPointerMove, this);
