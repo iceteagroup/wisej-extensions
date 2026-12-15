@@ -77,6 +77,9 @@ this.init = function () {
 		// inform the server widget that the editor is ready.
 		me.fireWidgetEvent("load");
 
+		// the editor exists now: let the server raise Load and send the queued calls.
+		me.fireEvent("loaded");
+
 		me.editor.once('init', function (e) {
 			me.fireEvent("initialized");
 		});

@@ -118,7 +118,11 @@ this.init = function (config) {
  */
 this._onInitialized = function () {
 
-	// do nothing here.
+	// "render" is fired later, but the server still has to learn
+	// that the widget exists: it raises Load and sends the queued calls then.
+	qx.event.Timer.once(function () {
+		this.fireEvent("loaded");
+	}, this, 1);
 }
 
 /**
