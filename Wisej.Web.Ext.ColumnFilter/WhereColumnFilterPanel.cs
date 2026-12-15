@@ -325,7 +325,7 @@ namespace Wisej.Web.Ext.ColumnFilter
 			string where = "";
 			string condition = "";
 
-			string value = "Cells[" + this.DataGridViewColumn.Index.ToString() + "].Value.ToString().Length > 0 && Convert.ToDateTime(Cells[" + this.DataGridViewColumn.Index.ToString() + "].Value).Date";
+			string value = "Cells[" + this.DataGridViewColumn.Index.ToString() + "].Value != null && Cells[" + this.DataGridViewColumn.Index.ToString() + "].Value.ToString().Length > 0 && Convert.ToDateTime(Cells[" + this.DataGridViewColumn.Index.ToString() + "].Value).Date";
 
 			if (cmbOperator.SelectedIndex > -1)
 			{
