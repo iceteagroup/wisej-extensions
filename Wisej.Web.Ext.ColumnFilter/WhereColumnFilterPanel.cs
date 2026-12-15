@@ -66,6 +66,7 @@ namespace Wisej.Web.Ext.ColumnFilter
 		protected override void OnBeforeShow()
 		{
 			var type = this.DataGridViewColumn.ValueType ?? typeof(System.String);
+			type = Nullable.GetUnderlyingType(type) ?? type;
 			foreach (Control c in this.flowLayoutPanel.Controls)
 			{
 				if (type == typeof(System.DateTime))
@@ -544,6 +545,7 @@ namespace Wisej.Web.Ext.ColumnFilter
 			// Number/Date = 10-15
 			// Bool = 16-19
 			var type = this.DataGridViewColumn.ValueType ?? typeof(System.String);
+			type = Nullable.GetUnderlyingType(type) ?? type;
 			if (type == typeof(System.String) || this.DataGridViewColumn is DataGridViewComboBoxColumn)
 			{
 				startIndex = 0;
