@@ -296,7 +296,7 @@ namespace Wisej.Web.Ext.ChatControl
 		/// Returns or sets the type of scroll bars to display in the messages area of the <see cref="ChatBox"/>.
 		/// </summary>
 		/// <value>
-		/// One of the <see cref="Wisej.Web.ScrollBars"/> values. The default is <see cref="Wisej.Web.ScrollBars.Both"/>.
+		/// One of the <see cref="Wisej.Web.ScrollBars"/> values. The default is <see cref="Wisej.Web.ScrollBars.Vertical"/>.
 		/// </value>
 		/// <remarks>
 		/// Hides the inherited <see cref="ScrollableControl.ScrollBars"/> and applies the value to the
@@ -308,7 +308,7 @@ namespace Wisej.Web.Ext.ChatControl
 		/// ]]></code>
 		/// </example>
 		[ResponsiveProperty]
-		[DefaultValue(ScrollBars.Both)]
+		[DefaultValue(ScrollBars.Vertical)]
 		[SRCategory("CatAppearance")]
 		[SRDescription("ScrollableControlScrollBarsDescr")]
 		public new ScrollBars ScrollBars
@@ -428,9 +428,37 @@ namespace Wisej.Web.Ext.ChatControl
 		[Description("Gets or sets the color of the text in the message text box.")]
 		public override Color ForeColor
 		{
-			get => this.textBoxMessage.ForeColor;
-			set => this.textBoxMessage.ForeColor = value;
+			get
+			{
+				// the message text box is a child of this control: when neither the text box
+				// nor its theme appearance defines a text color, it asks its parents and the
+				// request comes back here. Answer the nested read with the inherited color
+				// of this control instead of asking the text box again.
+				if (this._readingForeColor)
+					return base.ForeColor;
+
+				this._readingForeColor = true;
+				try
+				{
+					return this.textBoxMessage.ForeColor;
+				}
+				finally
+				{
+					this._readingForeColor = false;
+				}
+			}
+			set
+			{
+				var color = this.ForeColor;
+
+				this.textBoxMessage.ForeColor = value;
+
+				// the color is stored in the text box: the change is announced here.
+				if (color != this.ForeColor)
+					OnForeColorChanged(EventArgs.Empty);
+			}
 		}
+		private bool _readingForeColor;
 
 		/// <summary>
 		/// Returns or sets the background color of the message input text box.
