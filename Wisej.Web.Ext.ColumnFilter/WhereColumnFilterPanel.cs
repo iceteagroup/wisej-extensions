@@ -215,7 +215,7 @@ namespace Wisej.Web.Ext.ColumnFilter
 			string typeName = type.ToString().Replace("System.", "");
 			string value = "Convert.To" + typeName + "(Cells[" + this.DataGridViewColumn.Index.ToString() + "].Value)";
 
-			if (cmbOperator.SelectedIndex > -1)
+			if (cmbOperator.SelectedIndex > -1 && IsNumber(txtValue.Text, type))
 			{
 				condition = value + cmbOperator.SelectedItem.ToString() + "Convert.To" + typeName + "(\"" + txtValue.Text + "\")";
 				where = AppendCondition(condition, "", where);
@@ -238,7 +238,7 @@ namespace Wisej.Web.Ext.ColumnFilter
 					else if (c is TextBox && c != txtValue && cmb != null)
 					{
 						txt = c as TextBox;
-						if (cmb.SelectedIndex > -1 && txt.Text != null)
+						if (cmb.SelectedIndex > -1 && IsNumber(txt.Text, type))
 						{
 							condition = value + cmb.SelectedItem.ToString() + "Convert.To" + typeName + "(\"" + txt.Text + "\")";
 							where = AppendCondition(condition, LogicalOperator, where);
@@ -253,6 +253,29 @@ namespace Wisej.Web.Ext.ColumnFilter
 				}
 			}
 			return where;
+		}
+
+		// Returns true when the text converts to the type of the column the same way the filter
+		// expression converts it. The expression runs for every row and throws on a text that
+		// is empty or not a number.
+		private static bool IsNumber(string text, Type type)
+		{
+			if (String.IsNullOrWhiteSpace(text))
+				return false;
+
+			try
+			{
+				Convert.ChangeType(text, type, System.Globalization.CultureInfo.CurrentCulture);
+				return true;
+			}
+			catch (FormatException)
+			{
+				return false;
+			}
+			catch (OverflowException)
+			{
+				return false;
+			}
 		}
 
 		private string GetWhereForBool()
