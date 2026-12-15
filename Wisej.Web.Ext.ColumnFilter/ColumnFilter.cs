@@ -753,7 +753,8 @@ namespace Wisej.Web.Ext.ColumnFilter
 					var icon = col.HeaderCell.Control as PictureBox;
 					if (icon != null)
 					{
-						icon.Image = this.Image;
+						// a copy for each button, as in CreateFilterButton.
+						icon.Image = this.Image != null ? new Bitmap(this.Image) : null;
 						icon.ImageSource = this.ImageSource;
 					}
 				}
