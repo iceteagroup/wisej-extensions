@@ -203,7 +203,7 @@ namespace Wisej.Web.Ext.ChartJS4.Models
 		/// ]]></code>
 		/// </example>
 		[JsonPropertyName("padding")]
-		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+		[JsonIgnore(Condition = JsonIgnoreCondition.Never)]
 		[DefaultValue(10)]
 		[Description("Padding around title.")]
 		public int Padding

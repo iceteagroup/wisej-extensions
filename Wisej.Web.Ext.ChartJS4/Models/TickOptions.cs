@@ -69,7 +69,7 @@ namespace Wisej.Web.Ext.ChartJS4.Models
 		/// ]]></code>
 		/// </example>
 		[JsonPropertyName("display")]
-		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+		[JsonIgnore(Condition = JsonIgnoreCondition.Never)]
 		[DefaultValue(true)]
 		[Description("Display tick labels.")]
 		public bool Display
@@ -152,7 +152,7 @@ namespace Wisej.Web.Ext.ChartJS4.Models
 		/// ]]></code>
 		/// </example>
 		[JsonPropertyName("maxRotation")]
-		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+		[JsonIgnore(Condition = JsonIgnoreCondition.Never)]
 		[DefaultValue(50)]
 		[Description("Maximum rotation angle.")]
 		public int MaxRotation
@@ -255,7 +255,7 @@ namespace Wisej.Web.Ext.ChartJS4.Models
 		/// ]]></code>
 		/// </example>
 		[JsonPropertyName("padding")]
-		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+		[JsonIgnore(Condition = JsonIgnoreCondition.Never)]
 		[Description("Padding between label and axis.")]
 		[DefaultValue(3)]
 		public int Padding
