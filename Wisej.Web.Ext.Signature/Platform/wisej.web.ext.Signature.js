@@ -30,6 +30,11 @@ qx.Class.define("wisej.web.ext.Signature", {
 
 		this.base(arguments);
 
+		// each control keeps its own history: arrays declared in the members
+		// live on the prototype and are shared by all instances.
+		this._redoList = [];
+		this._undoList = [];
+
 		this.addListener("tap", this._onTap);
 		this.addListener("pointerdown", this._onPointerDown);
 		this.getApplicationRoot().addListener("pointerup", this._onPointerUp, this);
@@ -59,10 +64,10 @@ qx.Class.define("wisej.web.ext.Signature", {
 		_context: null,
 
 		// redo image list.
-		_redoList: [],
+		_redoList: null,
 
 		// undo image list.
-		_undoList: [],
+		_undoList: null,
 
 		_isDrawing: false,
 
@@ -236,7 +241,7 @@ qx.Class.define("wisej.web.ext.Signature", {
 		// appends the last operation to the canvas.
 		redo: function () {
 			if (this._redoList.length > 0) {
-				this._restoreState(this._redoList, this.undoList);
+				this._restoreState(this._redoList, this._undoList);
 
 				this.fireWidgetEvent("signatureChange");
 			}
