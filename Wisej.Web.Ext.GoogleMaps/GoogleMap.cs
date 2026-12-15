@@ -210,6 +210,21 @@ namespace Wisej.Web.Ext.GoogleMaps
 		#region Properties
 
 		/// <summary>
+		/// Returns or sets the map options (<see href="https://developers.google.com/maps/documentation/javascript/reference/map#MapOptions"/>).
+		/// </summary>
+		/// <remarks>
+		/// The options are sent to the browser with camel-case member names, the same way the initialization script
+		/// embeds them, so a typed value such as <see cref="LatLng"/> reaches the map as <c>{ lat, lng }</c> also
+		/// when it is set after the map has been created.
+		/// </remarks>
+		[WisejSerializerOptions(WisejSerializerOptions.CamelCase)]
+		public override dynamic Options
+		{
+			get => base.Options;
+			set => base.Options = value;
+		}
+
+		/// <summary>
 		/// Returns or sets the Google Maps API key.
 		/// </summary>
 		/// <remarks>
