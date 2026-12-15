@@ -22,6 +22,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
 
@@ -519,7 +520,7 @@ namespace Wisej.Web.Ext.ViewBuilder
 				}
 				else
 				{
-					return Convert.ChangeType(value, parameterType);
+					return Convert.ChangeType(value, parameterType, CultureInfo.InvariantCulture);
 				}
 			}
 
@@ -609,9 +610,12 @@ namespace Wisej.Web.Ext.ViewBuilder
 				var converter = targetProperty.Converter;
 				if (converter != null && value != null && converter.CanConvertFrom(value.GetType()))
 				{
+					// a view definition is not written in the culture of the session: convert with the
+					// invariant culture, or "300,200" and "1.5" fail where the list separator is ";"
+					// and the decimal separator is ",".
 					targetProperty.SetValue(
 						target,
-						converter.ConvertFrom(value));
+						converter.ConvertFrom(null, CultureInfo.InvariantCulture, value));
 					return;
 				}
 
