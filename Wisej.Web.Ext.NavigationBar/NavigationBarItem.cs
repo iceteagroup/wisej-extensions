@@ -892,7 +892,7 @@ namespace Wisej.Web.Ext.NavigationBar
 		[Browsable(false)]
 		[EditorBrowsable(EditorBrowsableState.Always)]
 		[DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-		public override bool Visible { get => base.Visible; set => base.Visible = value; }
+		public override bool Visible { get => base.Visible; set => base.Visible = !(this._hidden = !value); }
 		/// <exclude/>
 		[Browsable(false)]
 		[EditorBrowsable(EditorBrowsableState.Never)]
@@ -1062,7 +1062,8 @@ namespace Wisej.Web.Ext.NavigationBar
 					Text = item.Text,
 					Name = item.Name,
 					IconSource = item.Icon,
-					Enabled = item.Enabled
+					Enabled = item.Enabled,
+					Visible = !item.Hidden
 				};
 				items.Add(menu);
 
