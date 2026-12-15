@@ -181,7 +181,8 @@ namespace Wisej.Ext.WebShare
 					for (var i = 0; i < keys.length; i++) {{
 						var key = keys[i];
 						var base64 = base64Files[key];
-						var blob = await fetch(base64);
+						// fetch() resolves to a Response: read its body, a Response is not a valid part of a File.
+						var blob = await (await fetch(base64)).blob();
 						var file = new File([blob], key, {{ type: base64.match(/[^:]\w+\/[\w-+\d.]+(?=;|,)/)[0] }});
 
 						files.push(file);						
