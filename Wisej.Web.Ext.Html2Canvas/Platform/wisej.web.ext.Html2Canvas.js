@@ -64,15 +64,22 @@ qx.Class.define("wisej.web.ext.Html2Canvas", {
 						url: "resource.wx/Wisej.Web.Ext.Html2Canvas.JavaScript.Html2Canvas.js?v=" + version
 					}], function () {
 
-						html2canvas(dom, options).then(function (canvas) {
+						// every failure rejects the screenshot, so that the server gets the error:
+						// html2canvas may fail to load (it is undefined then) or to render.
+						try {
+							html2canvas(dom, options).then(function (canvas) {
 
-							try {
-								resolve(canvas.toDataURL());
-							}
-							catch (error) {
-								reject(error);
-							}
-						});
+								try {
+									resolve(canvas.toDataURL());
+								}
+								catch (error) {
+									reject(error);
+								}
+							}, reject);
+						}
+						catch (error) {
+							reject(error);
+						}
 				});
 			});
 
