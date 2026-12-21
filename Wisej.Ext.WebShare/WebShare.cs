@@ -165,11 +165,12 @@ namespace Wisej.Ext.WebShare
 
 		private static Task<dynamic> InternalShareOperationAsync(string operation, string url = "", string text = "", string title = "", FileStream[] fileStreams = null)
 		{
-			var files = new Dictionary<string, string>();
+			var files = new List<object>();
 			if (fileStreams != null)
 			{
+				// FileStream.Name is the full path on the server: the browser gets only the file name.
 				foreach (var file in fileStreams)
-					files.Add(file.Name, GetFileStreamBase64(file));
+					files.Add(new { name = Path.GetFileName(file.Name), data = GetFileStreamBase64(file) });
 			}
 
 			return Application.EvalAsync($@"
@@ -177,13 +178,12 @@ namespace Wisej.Ext.WebShare
 					var config = { new { url, text, title, files }.ToJSON()};
 					var base64Files = config.files;
 					var files = [];
-					var keys = Object.keys(base64Files);
-					for (var i = 0; i < keys.length; i++) {{
-						var key = keys[i];
-						var base64 = base64Files[key];
+					for (var i = 0; i < base64Files.length; i++) {{
+						var name = base64Files[i].name;
+						var base64 = base64Files[i].data;
 						// fetch() resolves to a Response: read its body, a Response is not a valid part of a File.
 						var blob = await (await fetch(base64)).blob();
-						var file = new File([blob], key, {{ type: base64.match(/[^:]\w+\/[\w-+\d.]+(?=;|,)/)[0] }});
+						var file = new File([blob], name, {{ type: base64.match(/[^:]\w+\/[\w-+\d.]+(?=;|,)/)[0] }});
 
 						files.push(file);						
 					}};
