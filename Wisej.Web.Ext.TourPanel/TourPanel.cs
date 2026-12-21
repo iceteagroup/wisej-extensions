@@ -850,6 +850,9 @@ namespace Wisej.Web.Ext.TourPanel
 		}
 		private int _selectedIndex = -1;
 
+		// true while Show() restarts a closed tour.
+		private bool _restarting;
+
 		/// <summary>
 		/// Returns or sets the default <see cref="Wisej.Web.Placement"/> of the
 		/// <see cref="TourPanel"/> in relation to the target of the step.
@@ -1405,14 +1408,65 @@ namespace Wisej.Web.Ext.TourPanel
 		{
 			this.Container = container;
 
-			First();
-
-			if (!this.ContainsFocus)
+			// restart a closed tour: a hidden panel ignores the steps and First()
+			// ignores the step that is already current. A disposed tour is not restarted.
+			var restarted = false;
+			if (!this.Visible && !this.IsDisposed)
 			{
-				if (this.NextButton.Visible)
-					this.NextButton.Focus();
-				else if (this.BackButton.Visible)
-					this.BackButton.Focus();
+				if (this.CurrentStep != null)
+					OnAfterStep(new TourPanelEventArgs(this.CurrentStep, this.SelectedIndex));
+
+				this._selectedIndex = -1;
+				this.Visible = true;
+
+				this._restarting = true;
+				try
+				{
+					First();
+
+					// stay closed when no step was shown (canceled, or the target was not found),
+					// otherwise show the new step right away, the panel would show the old one
+					// until the text is measured.
+					var step = this.CurrentStep;
+					if (step == null || (step.Target == null && !String.IsNullOrEmpty(step.TargetName)))
+						this.Visible = false;
+					else if (this.AutoSize && this.Visible)
+						Update(step);
+				}
+				finally
+				{
+					this._restarting = false;
+				}
+
+				restarted = this.Visible;
+			}
+			else
+			{
+				First();
+			}
+
+			// a closed tour may still have the focus in one of its hidden buttons.
+			if (restarted || !this.ContainsFocus)
+			{
+				var button = this.NextButton.Visible
+					? this.NextButton
+					: this.BackButton.Visible ? this.BackButton : null;
+
+				if (button != null)
+				{
+					button.Focus();
+
+					// the browser shows a restarted tour only when it's placed, at the end of the request,
+					// and the server doesn't send the focus again when the hidden button still has it.
+					if (restarted)
+					{
+						Application.Post(() =>
+						{
+							if (this.Visible && !this.IsDisposed && button.Focused)
+								button.Call("focus");
+						});
+					}
+				}
 			}
 
 			if (this.AutoPlay)
@@ -1700,7 +1754,20 @@ namespace Wisej.Web.Ext.TourPanel
 			var allowPointerEvents = step.AllowPointerEvents;
 			var offset = step.ShouldSerializeOffset() ? step.Offset : this.DefaultOffset;
 			var alignment = step.ShouldSerializeAlignment() ? step.Alignment : this.DefaultAlignment;
-			Call("place", target, alignment, offset, allowPointerEvents);
+			if (this._restarting)
+			{
+				// place a restarted tour when the request ends: the browser shows the panel
+				// when it's placed, also when Close() hides it again in the same request.
+				Application.Post(() =>
+				{
+					if (this.Visible && !this.IsDisposed && this.CurrentStep == step)
+						Call("place", target, alignment, offset, allowPointerEvents);
+				});
+			}
+			else
+			{
+				Call("place", target, alignment, offset, allowPointerEvents);
+			}
 
 			// update the AutoPlay timer.
 			if (this.IsPlaying)
