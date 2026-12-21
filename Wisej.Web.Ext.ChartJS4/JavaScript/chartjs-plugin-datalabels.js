@@ -7,7 +7,8 @@
 (function (global, factory) {
 typeof exports === 'object' && typeof module !== 'undefined' ? module.exports = factory(require('chart.js/helpers'), require('chart.js')) :
 typeof define === 'function' && define.amd ? define(['chart.js/helpers', 'chart.js'], factory) :
-(global = typeof globalThis !== 'undefined' ? globalThis : global || self, global.ChartDataLabels = factory(global.Chart.helpers, global.Chart));
+// ITG:Wisej: Chart of this extension's Chart.js, window.Chart may be another version.
+(global = typeof globalThis !== 'undefined' ? globalThis : global || self, global.ChartDataLabels = factory((global.wisejChartJS4 || global).Chart.helpers, (global.wisejChartJS4 || global).Chart));
 }(this, (function (helpers, chart_js) { 'use strict';
 
 var devicePixelRatio = (function() {
@@ -1356,3 +1357,6 @@ var plugin = {
 return plugin;
 
 })));
+// ITG:Wisej: keep the reference for startup.js, the other ChartJS extensions replace the global ChartDataLabels.
+if (window.wisejChartJS4)
+	window.wisejChartJS4.ChartDataLabels = window.ChartDataLabels;

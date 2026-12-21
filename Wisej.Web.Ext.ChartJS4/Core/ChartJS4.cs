@@ -1024,12 +1024,12 @@ namespace Wisej.Web.Ext.ChartJS4
 					{
 						new Package
 						{
-							Name = "chart.js",
+							Name = "chart-4.js",
 							Source = GetResourceURL("Wisej.Web.Ext.ChartJS4.JavaScript.chart.min.js")
 						},
 						new Package
 						{
-							Name = "chartjs-plugin-datalabels.js",
+							Name = "chartjs-4-plugin-datalabels.js",
 							Source = GetResourceURL("Wisej.Web.Ext.ChartJS4.JavaScript.chartjs-plugin-datalabels.js")
 						},
 						new Package

@@ -7,7 +7,8 @@
 (function (global, factory) {
 typeof exports === 'object' && typeof module !== 'undefined' ? module.exports = factory(require('chart.js')) :
 typeof define === 'function' && define.amd ? define(['chart.js'], factory) :
-(global = global || self, global.ChartDataLabels = factory(global.Chart));
+// ITG:Wisej: Chart of this extension's Chart.js, window.Chart may be another version.
+(global = global || self, global.ChartDataLabels = factory((global.wisejChartJS || global).Chart));
 }(this, function (Chart) { 'use strict';
 
 Chart = Chart && Chart.hasOwnProperty('default') ? Chart['default'] : Chart;
