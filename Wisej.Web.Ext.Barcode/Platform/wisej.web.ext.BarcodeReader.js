@@ -69,6 +69,9 @@ qx.Class.define("wisej.web.ext.BarcodeReader", {
 		// separate barcode reader for processing scanImage requests.
 		cameraReader: null,
 
+		// a start of the automatic barcode reader is scheduled.
+		__startPending: false,
+
 		/**
 		 * Applies the new camera instance.
 		 * @param {any} value The new camera instance.
@@ -92,15 +95,39 @@ qx.Class.define("wisej.web.ext.BarcodeReader", {
 		_applyScanMode: function (value) {
 
 			if (value !== "manual")
-				this.startMonitoring();
+				this.__startMonitoringLater();
 			else
 				this.stopMonitoring();
+		},
+
+		/**
+		 * Starts the automatic barcode reader once, after all the properties of the
+		 * same update are applied: the camera and the scan mode may change together, in any order.
+		 */
+		__startMonitoringLater: function () {
+
+			if (this.__startPending)
+				return;
+
+			this.__startPending = true;
+			qx.event.Timer.once(function () {
+
+				this.__startPending = false;
+
+				if (!this.isDisposed())
+					this.startMonitoring();
+
+			}, this, 0);
 		},
 
 		/**
 		 * Attaches to the Camera property and starts recording scan events.
 		 **/
 		startMonitoring: function () {
+
+			// checked every time: the scan mode may have changed while waiting for ZXing or for the camera.
+			if (this.getScanMode() === "manual")
+				return;
 
 			if (!this.codeReader && typeof ZXing == "undefined") {
 				qx.event.Timer.once(this.startMonitoring, this, 100);
@@ -123,10 +150,17 @@ qx.Class.define("wisej.web.ext.BarcodeReader", {
 
 			var me = this;
 			var deviceId = stream.getTracks()[0].getCapabilities().deviceId;
-			this.codeReader = this.codeReader || new ZXing.BrowserMultiFormatReader();
+			var codeReader = this.codeReader = this.codeReader || new ZXing.BrowserMultiFormatReader();
 
 			camera.deactivateCamera();
-			this.codeReader.decodeFromVideoDevice(deviceId, videoId, function (result, error) {
+			codeReader.decodeFromVideoDevice(deviceId, videoId, function (result, error) {
+
+				// the scan mode may have changed while ZXing was opening the camera,
+				// it ignores a request to stop received before it starts decoding.
+				if (me.getScanMode() === "manual") {
+					codeReader.stopContinuousDecode();
+					return;
+				}
 
 				if (result) {
 
