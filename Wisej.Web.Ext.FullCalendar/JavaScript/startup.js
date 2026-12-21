@@ -568,6 +568,29 @@ this.onDayClick = function (date, ev, view) {
 }
 
 /**
+ * Returns the footprint (date range and resource) at the specified page coordinates,
+ * or null when there is no date at that location.
+ */
+this.__getFootprintAt = function (x, y) {
+
+	var view = this.calendar.view;
+
+	// hitsNeeded() measures all the grids in the current view, whichever they are.
+	// it has to be done every time: the coordinates change when the view scrolls.
+	view.hitsNeeded();
+	try {
+
+		// only the grid that was hit knows its date.
+		var hit = view.queryHit(x, y);
+		return hit ? hit.component.getSafeHitFootprint(hit) : null;
+
+	} finally {
+
+		view.hitsNotNeeded();
+	}
+}
+
+/**
  * Fires "itemDrop" when a wisej widget is dropped on  the calendar.
  */
 this.onItemDrop = function (e) {
@@ -575,14 +598,12 @@ this.onItemDrop = function (e) {
 	// determine the time of the drop.
 	var x = e.getDocumentLeft();
 	var y = e.getDocumentTop();
-	var view = this.calendar.view;
 	try {
 
-		view.dayGrid.prepareHits();
-		view.timeGrid.prepareHits();
-		var hit = view.queryHit(x, y);
+		var footprint = this.__getFootprintAt(x, y);
+		if (!footprint)
+			return;
 
-		var footprint = view.getSafeHitFootprint(hit);
 		var date = this.calendar.footprintToDateProfile(footprint).start;
 		var day = date.toDate();
 		if (!date.hasTime())
@@ -608,14 +629,12 @@ this.onRightClick = function (e) {
 	// determine the time of the drop.
 	var x = e.getDocumentLeft();
 	var y = e.getDocumentTop();
-	var view = this.calendar.view;
 	try {
 
-		view.prepareHits();
-		var hit = view.queryHit(x, y);
-		view.releaseHits();
+		var footprint = this.__getFootprintAt(x, y);
+		if (!footprint)
+			return;
 
-		var footprint = hit.component.getSafeHitFootprint(hit);
 		var date = this.calendar.footprintToDateProfile(footprint).start;
 		var day = date.toDate();
 		if (!date.hasTime())
