@@ -59,8 +59,20 @@ namespace Wisej.Web.Ext.QuillJS
 			{
 				var operation = new QuillOperation();
 
-				if (op.insert != null)
+				if (op.insert is DynamicObject embed)
+				{
+					// images, videos and other embeds are objects, i.e. {"image": "..."}.
+					operation.Embed = new Dictionary<string, object>();
+
+					foreach (var member in embed)
+					{
+						operation.Embed[member.Name] = member.Value;
+					}
+				}
+				else if (op.insert != null)
+				{
 					operation.Insert = op.insert;
+				}
 
 				if (op.delete != null)
 					operation.Delete = op.delete;
@@ -87,7 +99,7 @@ namespace Wisej.Web.Ext.QuillJS
 		/// <summary>
 		/// Returns the plain text content of this Delta.
 		/// </summary>
-		/// <returns>The concatenation of the text of all the insert operations.</returns>
+		/// <returns>The concatenation of the text of all the insert operations; embeds (images, videos) have no text.</returns>
 		/// <example>
 		/// Reading the plain text of the editor content:
 		/// <code><![CDATA[
@@ -120,6 +132,8 @@ namespace Wisej.Web.Ext.QuillJS
 			{
 				if (op.Insert != null)
 					return op.Insert.Length;
+				if (op.Embed != null)
+					return 1;
 				if (op.Delete.HasValue)
 					return 0;
 				if (op.Retain.HasValue)
@@ -508,15 +522,37 @@ namespace Wisej.Web.Ext.QuillJS
 	/// Represents a single operation in a Delta.
 	/// </summary>
 	/// <remarks>
-	/// An operation is either an insert (<see cref="Insert"/>), a delete (<see cref="Delete"/>) or a retain (<see cref="Retain"/>);
-	/// only one of the three should be set. <see cref="Attributes"/> applies to insert and retain operations.
+	/// An operation is either an insert (<see cref="Insert"/> for text, <see cref="Embed"/> for an image or a video), a delete
+	/// (<see cref="Delete"/>) or a retain (<see cref="Retain"/>); only one of them should be set. <see cref="Attributes"/> applies to
+	/// insert and retain operations.
 	/// </remarks>
-	public class QuillOperation
+	public class QuillOperation : IWisejSerializable
 	{
 		/// <summary>
 		/// Returns or sets the text to insert.
 		/// </summary>
 		public string Insert { get; set; }
+
+		/// <summary>
+		/// Returns or sets the embed to insert, i.e. an image or a video, or null if this operation doesn't insert an embed.
+		/// </summary>
+		/// <remarks>
+		/// The dictionary has one entry: the key is the name of the embed format (see <see cref="QuillFormat.Formats"/>)
+		/// and the value is its content, i.e. the URL of the image. An embed counts as one character.
+		/// </remarks>
+		/// <example>
+		/// Inserting an image after the first 10 characters of the editor content:
+		/// <code><![CDATA[
+		/// var delta = new QuillDelta();
+		/// delta.Retain(10);
+		/// delta.Operations.Add(new QuillOperation
+		/// {
+		///     Embed = new Dictionary<string, object> { { QuillFormat.Formats.Image, "https://example.com/logo.png" } }
+		/// });
+		/// this.quillJSEditor1.UpdateContent(delta);
+		/// ]]></code>
+		/// </example>
+		public Dictionary<string, object> Embed { get; set; }
 
 		/// <summary>
 		/// Returns or sets the number of characters to delete, or null if this is not a delete operation.
@@ -554,7 +590,7 @@ namespace Wisej.Web.Ext.QuillJS
 		/// <summary>
 		/// Returns the length of this operation.
 		/// </summary>
-		/// <returns>The length of the inserted text, or the number of deleted or retained characters, or 0 if nothing is set.</returns>
+		/// <returns>The length of the inserted text, 1 for an embed, or the number of deleted or retained characters, or 0 if nothing is set.</returns>
 		/// <example>
 		/// Counting the characters inserted by a delta:
 		/// <code><![CDATA[
@@ -565,6 +601,8 @@ namespace Wisej.Web.Ext.QuillJS
 		{
 			if (Insert != null)
 				return Insert.Length;
+			if (Embed != null)
+				return 1;
 			if (Delete.HasValue)
 				return Delete.Value;
 			if (Retain.HasValue)
@@ -598,6 +636,11 @@ namespace Wisej.Web.Ext.QuillJS
 			{
 				slicedOp.Insert = Insert.Substring(start, (int)end - start);
 			}
+			else if (Embed != null)
+			{
+				if (end > start)
+					slicedOp.Embed = new Dictionary<string, object>(Embed);
+			}
 			else if (Delete.HasValue)
 			{
 				slicedOp.Delete = end - start;
@@ -609,5 +652,25 @@ namespace Wisej.Web.Ext.QuillJS
 
 			return slicedOp;
 		}
+
+		#region IWisejSerializable
+
+		bool IWisejSerializable.Serialize(TextWriter writer, WisejSerializerOptions options)
+		{
+			if (Insert != null || Embed == null)
+				return false;
+
+			// QuillJS expects the embed as the value of the insert.
+			var op = new DynamicObject();
+			op["Insert"] = Embed;
+			op["Delete"] = Delete;
+			op["Retain"] = Retain;
+			op["Attributes"] = Attributes;
+			writer.Write(JSON.Stringify(op, options));
+
+			return true;
+		}
+
+		#endregion
 	}
 }
