@@ -58,7 +58,8 @@ qx.Class.define("wisej.ext.WebAuthn", {
 				var configuration = {
 					publicKey: {
 						challenge: me._base64ToUint8Array(challenge),
-						rp: me._compact(rp),
+						// name is a required WebIDL member, so send it even when empty; keep id only when set.
+						rp: Object.assign({ name: rp.name == null ? "" : rp.name }, rp.id ? { id: rp.id } : null),
 						user: {
 							// UTF-8, the encoding _processResponse decodes the user handle with.
 							id: new TextEncoder().encode(user.id),
