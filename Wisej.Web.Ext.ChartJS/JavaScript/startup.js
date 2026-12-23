@@ -16,6 +16,11 @@ this.init = function (config) {
 
 	var me = this;
 
+	// use the Chart.js of this extension: the global Chart may be
+	// the one of another ChartJS extension.
+	var library = window.wisejChartJS || {};
+	var Chart = library.Chart || window.Chart;
+
 	config.options.responsive = true;
 	config.options.maintainAspectRatio = false;
 

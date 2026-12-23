@@ -59,8 +59,20 @@ namespace Wisej.Web.Ext.QuillJS
 			{
 				var operation = new QuillOperation();
 
-				if (op.insert != null)
+				if (op.insert is DynamicObject embed)
+				{
+					// images, videos and other embeds are objects, i.e. {"image": "..."}.
+					operation.Embed = new Dictionary<string, object>();
+
+					foreach (var member in embed)
+					{
+						operation.Embed[member.Name] = member.Value;
+					}
+				}
+				else if (op.insert != null)
+				{
 					operation.Insert = op.insert;
+				}
 
 				if (op.delete != null)
 					operation.Delete = op.delete;
@@ -87,7 +99,7 @@ namespace Wisej.Web.Ext.QuillJS
 		/// <summary>
 		/// Returns the plain text content of this Delta.
 		/// </summary>
-		/// <returns>The concatenation of the text of all the insert operations.</returns>
+		/// <returns>The concatenation of the text of all the insert operations; embeds (images, videos) have no text.</returns>
 		/// <example>
 		/// Reading the plain text of the editor content:
 		/// <code><![CDATA[
@@ -120,6 +132,8 @@ namespace Wisej.Web.Ext.QuillJS
 			{
 				if (op.Insert != null)
 					return op.Insert.Length;
+				if (op.Embed != null)
+					return 1;
 				if (op.Delete.HasValue)
 					return 0;
 				if (op.Retain.HasValue)
@@ -200,8 +214,10 @@ namespace Wisej.Web.Ext.QuillJS
 		/// <param name="other">The delta to compose with this delta.</param>
 		/// <returns>A new <see cref="QuillDelta"/> combining the operations of both deltas; this instance is not modified.</returns>
 		/// <remarks>
-		/// This is a simplified implementation that pairs whole operations and merges their attributes; it doesn't split
-		/// operations of different lengths like the QuillJS <c>compose()</c> function does.
+		/// The result has the same effect as applying this delta and then the <paramref name="other"/> delta, like the QuillJS
+		/// <c>compose()</c> function: when this delta is a document, the result is the changed document. Operations of
+		/// different lengths are split, and adjacent operations with the same attributes are joined. An attribute with a null
+		/// value in a retain operation of the <paramref name="other"/> delta removes the format from the text of this delta.
 		/// </remarks>
 		/// <example>
 		/// Combining a document with a change that makes the first operation bold:
@@ -218,45 +234,119 @@ namespace Wisej.Web.Ext.QuillJS
 		/// </example>
 		public QuillDelta Compose(QuillDelta other)
 		{
-			var thisIndex = 0;
-			var otherIndex = 0;
 			var ops = new List<QuillOperation>();
+			var thisReader = new OperationReader(this.Operations);
+			var otherReader = new OperationReader(other.Operations);
 
-			while (thisIndex < Operations.Count && otherIndex < other.Operations.Count)
+			while (thisReader.Current != null && otherReader.Current != null)
 			{
-				var thisOp = Operations[thisIndex];
-				var otherOp = other.Operations[otherIndex];
-
-				if (otherOp.Delete.HasValue)
+				if (IsInsert(otherReader.Current))
 				{
-					ops.Add(otherOp);
-					thisIndex++;
+					// new content has no counterpart in this delta.
+					AddOperation(ops, otherReader.Read());
 				}
-				else if (thisOp.Delete.HasValue)
+				else if (thisReader.Current.Delete.HasValue)
 				{
-					ops.Add(thisOp);
-					otherIndex++;
+					// content deleted by this delta has no counterpart in the other delta.
+					AddOperation(ops, thisReader.Read());
 				}
 				else
 				{
-					var minLength = Math.Min(thisOp.Length(), otherOp.Length());
-					var newOp = new QuillOperation
-					{
-						Insert = otherOp.Insert ?? thisOp.Insert,
-						Attributes = MergeAttributes(thisOp.Attributes, otherOp.Attributes)
-					};
-					ops.Add(newOp);
+					// the other delta retains or deletes the content of this delta: take the same length from both.
+					var length = Math.Min(thisReader.Remaining, otherReader.Remaining);
+					var thisOp = thisReader.Read(length);
+					var otherOp = otherReader.Read(length);
 
-					thisIndex += minLength >= thisOp.Length() ? 1 : 0;
-					otherIndex += minLength >= otherOp.Length() ? 1 : 0;
+					if (otherOp.Retain.HasValue)
+					{
+						thisOp.Attributes = MergeAttributes(thisOp.Attributes, otherOp.Attributes, thisOp.Retain.HasValue);
+						AddOperation(ops, thisOp);
+					}
+					else if (thisOp.Retain.HasValue)
+					{
+						// an insert that is deleted just disappears, only retained content still has to be deleted.
+						AddOperation(ops, otherOp);
+					}
 				}
 			}
 
 			// add remaining operations
-			ops.AddRange(Operations.Skip(thisIndex));
-			ops.AddRange(other.Operations.Skip(otherIndex));
+			while (thisReader.Current != null)
+				AddOperation(ops, thisReader.Read());
+			while (otherReader.Current != null)
+				AddOperation(ops, otherReader.Read());
+
+			ops = JoinOperations(ops);
+
+			// a retain without attributes at the end doesn't change anything.
+			if (ops.Count > 0 && ops[ops.Count - 1].Retain.HasValue && ops[ops.Count - 1].Attributes == null)
+				ops.RemoveAt(ops.Count - 1);
 
 			return new QuillDelta(ops);
+		}
+
+		private static bool IsInsert(QuillOperation op)
+		{
+			return !op.Delete.HasValue && !op.Retain.HasValue;
+		}
+
+		// Adds an insert before the deletes at the same position, like QuillJS: the order makes
+		// no difference for the content, and inserts that belong together can be joined.
+		private static void AddOperation(List<QuillOperation> ops, QuillOperation op)
+		{
+			var index = ops.Count;
+			if (IsInsert(op))
+			{
+				while (index > 0 && ops[index - 1].Delete.HasValue)
+					index--;
+			}
+
+			ops.Insert(index, op);
+		}
+
+		// Joins the adjacent operations of the same kind that have the same attributes.
+		private static List<QuillOperation> JoinOperations(List<QuillOperation> ops)
+		{
+			var joined = new List<QuillOperation>();
+
+			for (int index = 0, next; index < ops.Count; index = next)
+			{
+				var op = ops[index];
+
+				next = index + 1;
+				while (next < ops.Count && CanJoin(op, ops[next]))
+					next++;
+
+				if (next > index + 1)
+				{
+					var run = ops.GetRange(index, next - index);
+					if (op.Insert != null)
+						op.Insert = string.Concat(run.Select(item => item.Insert));
+					else if (op.Delete.HasValue)
+						op.Delete = run.Sum(item => item.Delete);
+					else
+						op.Retain = run.Sum(item => item.Retain);
+				}
+
+				joined.Add(op);
+			}
+
+			return joined;
+		}
+
+		private static bool CanJoin(QuillOperation a, QuillOperation b)
+		{
+			if (a.Delete.HasValue && b.Delete.HasValue)
+				return true;
+
+			if ((a.Insert != null && b.Insert != null) || (a.Retain.HasValue && b.Retain.HasValue))
+			{
+				var count = a.Attributes?.Count ?? 0;
+				return count == (b.Attributes?.Count ?? 0)
+					&& (count == 0 || a.Attributes.All(attr => b.Attributes.TryGetValue(attr.Key, out var value) && Equals(attr.Value, value)));
+			}
+
+			return false;
 		}
 
 		/// <summary>
@@ -353,17 +443,64 @@ namespace Wisej.Web.Ext.QuillJS
 			Operations.Add(new QuillOperation { Retain = length, Attributes = attributes });
 		}
 
-		private static Dictionary<string, object> MergeAttributes(Dictionary<string, object> a, Dictionary<string, object> b)
+		// A null value in b removes the format: from inserted content now (keepNulls = false),
+		// from retained content when the composed delta is applied (keepNulls = true).
+		private static Dictionary<string, object> MergeAttributes(Dictionary<string, object> a, Dictionary<string, object> b, bool keepNulls)
 		{
-			if (a == null) return b;
-			if (b == null) return a;
-
-			var merged = new Dictionary<string, object>(a);
-			foreach (var kvp in b)
+			var merged = a != null ? new Dictionary<string, object>(a) : new Dictionary<string, object>();
+			if (b != null)
 			{
-				merged[kvp.Key] = kvp.Value;
+				foreach (var kvp in b)
+				{
+					if (kvp.Value == null && !keepNulls)
+						merged.Remove(kvp.Key);
+					else
+						merged[kvp.Key] = kvp.Value;
+				}
 			}
-			return merged;
+			return merged.Count > 0 ? merged : null;
+		}
+
+		// Reads the operations of a delta in pieces of the requested length.
+		private class OperationReader
+		{
+			private readonly List<QuillOperation> operations;
+			private int index = -1;
+			private int offset;
+
+			public OperationReader(List<QuillOperation> operations)
+			{
+				this.operations = operations;
+				MoveNext();
+			}
+
+			// The operation to read next, or null at the end.
+			public QuillOperation Current => this.index < this.operations.Count ? this.operations[this.index] : null;
+
+			// The length of the part of the current operation that has not been read yet.
+			public int Remaining => this.Current.Length() - this.offset;
+
+			// Returns a copy of the next part of the current operation, or of all that remains of it.
+			public QuillOperation Read(int? length = null)
+			{
+				var end = this.offset + (length ?? this.Remaining);
+				var op = this.Current.Slice(this.offset, end);
+
+				this.offset = end;
+				if (this.Remaining == 0)
+					MoveNext();
+
+				return op;
+			}
+
+			private void MoveNext()
+			{
+				this.offset = 0;
+
+				// operations without content would never be used up.
+				do { this.index++; }
+				while (this.Current?.Length() <= 0);
+			}
 		}
 
 		#region IWisejSerializable
@@ -385,15 +522,37 @@ namespace Wisej.Web.Ext.QuillJS
 	/// Represents a single operation in a Delta.
 	/// </summary>
 	/// <remarks>
-	/// An operation is either an insert (<see cref="Insert"/>), a delete (<see cref="Delete"/>) or a retain (<see cref="Retain"/>);
-	/// only one of the three should be set. <see cref="Attributes"/> applies to insert and retain operations.
+	/// An operation is either an insert (<see cref="Insert"/> for text, <see cref="Embed"/> for an image or a video), a delete
+	/// (<see cref="Delete"/>) or a retain (<see cref="Retain"/>); only one of them should be set. <see cref="Attributes"/> applies to
+	/// insert and retain operations.
 	/// </remarks>
-	public class QuillOperation
+	public class QuillOperation : IWisejSerializable
 	{
 		/// <summary>
 		/// Returns or sets the text to insert.
 		/// </summary>
 		public string Insert { get; set; }
+
+		/// <summary>
+		/// Returns or sets the embed to insert, i.e. an image or a video, or null if this operation doesn't insert an embed.
+		/// </summary>
+		/// <remarks>
+		/// The dictionary has one entry: the key is the name of the embed format (see <see cref="QuillFormat.Formats"/>)
+		/// and the value is its content, i.e. the URL of the image. An embed counts as one character.
+		/// </remarks>
+		/// <example>
+		/// Inserting an image after the first 10 characters of the editor content:
+		/// <code><![CDATA[
+		/// var delta = new QuillDelta();
+		/// delta.Retain(10);
+		/// delta.Operations.Add(new QuillOperation
+		/// {
+		///     Embed = new Dictionary<string, object> { { QuillFormat.Formats.Image, "https://example.com/logo.png" } }
+		/// });
+		/// this.quillJSEditor1.UpdateContent(delta);
+		/// ]]></code>
+		/// </example>
+		public Dictionary<string, object> Embed { get; set; }
 
 		/// <summary>
 		/// Returns or sets the number of characters to delete, or null if this is not a delete operation.
@@ -431,7 +590,7 @@ namespace Wisej.Web.Ext.QuillJS
 		/// <summary>
 		/// Returns the length of this operation.
 		/// </summary>
-		/// <returns>The length of the inserted text, or the number of deleted or retained characters, or 0 if nothing is set.</returns>
+		/// <returns>The length of the inserted text, 1 for an embed, or the number of deleted or retained characters, or 0 if nothing is set.</returns>
 		/// <example>
 		/// Counting the characters inserted by a delta:
 		/// <code><![CDATA[
@@ -442,6 +601,8 @@ namespace Wisej.Web.Ext.QuillJS
 		{
 			if (Insert != null)
 				return Insert.Length;
+			if (Embed != null)
+				return 1;
 			if (Delete.HasValue)
 				return Delete.Value;
 			if (Retain.HasValue)
@@ -475,6 +636,11 @@ namespace Wisej.Web.Ext.QuillJS
 			{
 				slicedOp.Insert = Insert.Substring(start, (int)end - start);
 			}
+			else if (Embed != null)
+			{
+				if (end > start)
+					slicedOp.Embed = new Dictionary<string, object>(Embed);
+			}
 			else if (Delete.HasValue)
 			{
 				slicedOp.Delete = end - start;
@@ -486,5 +652,25 @@ namespace Wisej.Web.Ext.QuillJS
 
 			return slicedOp;
 		}
+
+		#region IWisejSerializable
+
+		bool IWisejSerializable.Serialize(TextWriter writer, WisejSerializerOptions options)
+		{
+			if (Insert != null || Embed == null)
+				return false;
+
+			// QuillJS expects the embed as the value of the insert.
+			var op = new DynamicObject();
+			op["Insert"] = Embed;
+			op["Delete"] = Delete;
+			op["Retain"] = Retain;
+			op["Attributes"] = Attributes;
+			writer.Write(JSON.Stringify(op, options));
+
+			return true;
+		}
+
+		#endregion
 	}
 }

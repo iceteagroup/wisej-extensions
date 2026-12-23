@@ -42,18 +42,6 @@ this.init = function () {
 	// if the tinyEditor has not been created, perform stuff that has to be done only once.
 	if (!this.editor) {
 
-		// resize the tinyeditor when the widget is resized.
-		this.addListener("resize", function (e) {
-
-			if (this.editor) {
-
-				this.editor.i.height =
-					this.editor.t.style.height =
-						(this.getHeight() - gap) + "px";
-			}
-
-		}, this);
-
 		// preload the editor's images to display them in the designer.
 		qx.io.ImageLoader.load("resource.wx/Wisej.Web.Ext.TinyEditor/icons.png");
 		qx.io.ImageLoader.load("resource.wx/Wisej.Web.Ext.TinyEditor/header-bg.gif");
@@ -64,14 +52,6 @@ this.init = function () {
 
 	// create the tiny editor instance.
 	this.editor = this.widget = new TINY.editor.edit(id, options);
-
-	// save the gap to calculate the new iframe size when resizing.
-	var i = this.editor.i;
-	// var insets = this.getInsets();
-	var gap = i.parentNode.parentNode.offsetHeight - i.offsetHeight;
-	this.editor.i.height =
-		this.editor.t.style.height =
-			(this.getHeight() - gap) + "px";
 
 	// hookup the blur event in the child iframe to fire onEditorBlur in the owner window.
 	if (!wisej.web.DesignMode) {

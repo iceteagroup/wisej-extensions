@@ -13201,3 +13201,7 @@
     return Chart;
 
 })));
+
+// ITG:Wisej: the reference to this Chart.js used by startup.js and the plugins of this extension,
+// the other ChartJS extensions replace the global Chart when they load.
+window.wisejChartJS3 = { Chart: window.Chart };

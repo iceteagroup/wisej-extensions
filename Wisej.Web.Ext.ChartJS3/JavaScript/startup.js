@@ -16,6 +16,12 @@ this.init = function (config) {
 
 	var me = this;
 
+	// use the Chart.js and the plugin of this extension: the globals
+	// may be the ones of another ChartJS extension.
+	var library = window.wisejChartJS3 || {};
+	var Chart = library.Chart || window.Chart;
+	var ChartDataLabels = library.ChartDataLabels || window.ChartDataLabels;
+
 	Chart.register(ChartDataLabels);
 
 	config.options.responsive = true;

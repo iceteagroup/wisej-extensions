@@ -373,7 +373,8 @@ namespace Wisej.Web.Ext.QuillJS
 		/// </summary>
 		/// <returns>A task that represents the asynchronous operation. The task result contains the <see cref="QuillDelta"/> describing the whole content.</returns>
 		/// <remarks>
-		/// The returned delta contains only insert operations, together with their formatting attributes.
+		/// The returned delta contains only insert operations, together with their formatting attributes. Images and videos are
+		/// returned as operations with an <see cref="QuillOperation.Embed"/>.
 		/// </remarks>
 		/// <example>
 		/// Saving the content as a delta:

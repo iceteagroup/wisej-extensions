@@ -386,17 +386,24 @@ namespace Wisej.Web.Ext.Html2Canvas
 		}
 
 		// Implementation
-		private void ScreenshotCore(Control target, Html2CanvasOptions options, Action<object> callback)
+		private async void ScreenshotCore(Control target, Html2CanvasOptions options, Action<object> callback)
 		{
-			Call("screenshot",
-				(result) =>
-				{
-					if (result is string)
-						result = ImageFromBase64((string)result);
+			// CallAsync and not Call with a callback: the framework passes an error of the browser
+			// only to its own callbacks and throws it before it reaches any other one.
+			object result;
+			try
+			{
+				result = await CallAsync("screenshot", target, options, GetVersion());
+			}
+			catch (Exception ex)
+			{
+				result = ex;
+			}
 
-					callback(result);
-				},
-				new object[] { target, options, GetVersion() });
+			if (result is string)
+				result = ImageFromBase64((string)result);
+
+			callback(result);
 		}
 
 		/// <summary>

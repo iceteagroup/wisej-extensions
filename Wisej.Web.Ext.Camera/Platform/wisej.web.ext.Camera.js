@@ -241,7 +241,7 @@ qx.Class.define("wisej.web.ext.Camera", {
 				bitsPerSecond: bitsPerSecond
 			};
 			if (format)
-				options.format = format;
+				options.mimeType = format;
 
 			try {
 
