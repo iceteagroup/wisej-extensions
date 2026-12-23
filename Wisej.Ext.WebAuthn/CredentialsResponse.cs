@@ -25,8 +25,9 @@ namespace Wisej.Ext.WebAuthn
 	/// Represents the result of a request for credentials from the client.
 	/// </summary>
 	/// <remarks>
-	/// Returned by <see cref="WebAuthn.CreateAsync"/> and <see cref="WebAuthn.GetAsync"/>.
-	/// <see cref="Signature"/> and <see cref="UserHandle"/> are only set by <see cref="WebAuthn.GetAsync"/>.
+	/// Returned by <see cref="WebAuthn.CreateAsync"/> and <see cref="WebAuthn.GetAsync(string, PublicKeyCredentialDescriptor[], int)"/>.
+	/// <see cref="Signature"/> and <see cref="UserHandle"/> are only set by <see cref="WebAuthn.GetAsync(string, PublicKeyCredentialDescriptor[], int)"/>;
+	/// <see cref="AttestationObject"/> is only set by <see cref="WebAuthn.CreateAsync"/>.
 	/// </remarks>
 	/// <example>
 	/// <code><![CDATA[
@@ -35,13 +36,9 @@ namespace Wisej.Ext.WebAuthn
 	/// 	challenge, rp, user, parameters, selection, 60000, AttestationConveyancePreference.None);
 	/// PublicKey publicKey = created.AuthenticatorData.PublicKey;
 	///
-	/// // Login: validate the signature with the stored public key.
+	/// // Login: verify the assertion with the stored public key and a new challenge.
 	/// CredentialsResponse assertion = await WebAuthn.GetAsync(challenge2, allowCredentials, 60000);
-	/// bool valid = WebAuthn.Validate(
-	/// 	publicKey,
-	/// 	assertion.AuthenticatorData.Base64,
-	/// 	assertion.ClientData.Base64,
-	/// 	assertion.Signature);
+	/// bool valid = WebAuthn.Verify(publicKey, assertion, challenge2, "https://example.com", "example.com");
 	/// ]]></code>
 	/// </example>
 	[ApiCategory("WebAuthn")]
@@ -86,5 +83,20 @@ namespace Wisej.Ext.WebAuthn
 		/// See: <see href="https://w3c.github.io/webauthn/#signature-counter"/>.
 		/// </remarks>
 		public int SignatureCounter { get; set; }
+
+		/// <summary>
+		/// The raw attestation object returned by the authenticator at registration, base64 encoded.
+		/// Only set by <see cref="WebAuthn.CreateAsync"/>.
+		/// </summary>
+		/// <remarks>
+		/// Use it to verify the attestation statement when registering with an
+		/// <see cref="AttestationConveyancePreference"/> other than "none". The attestation statement signs the authenticator
+		/// data inside the attestation object (its "authData" member) together with the hash of <see cref="ClientData.Base64"/>.
+		/// <see cref="WebAuthn.CreateAsync"/> fills <see cref="AuthenticatorData"/> and <see cref="SignatureCounter"/> from a copy
+		/// of that authenticator data the browser sends separately, so an application that verifies attestation must read the
+		/// credential ID, public key, RP ID hash, flags and signature counter from "authData" itself.
+		/// See: <see href="https://w3c.github.io/webauthn/#sctn-attestation"/>.
+		/// </remarks>
+		public string AttestationObject { get; set; }
 	}
 }

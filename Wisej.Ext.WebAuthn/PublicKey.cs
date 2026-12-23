@@ -97,11 +97,7 @@ namespace Wisej.Ext.WebAuthn
         /// string json = LoadPublicKeyJson(userId);
         /// var publicKey = new PublicKey(json);
         ///
-        /// bool valid = WebAuthn.Validate(
-        /// 	publicKey,
-        /// 	response.AuthenticatorData.Base64,
-        /// 	response.ClientData.Base64,
-        /// 	response.Signature);
+        /// bool valid = WebAuthn.Verify(publicKey, response, challenge, "https://example.com", "example.com");
         /// ]]></code>
         /// </example>
         public PublicKey(string json)
