@@ -45,7 +45,7 @@ qx.Class.define("wisej.ext.WebAuthn", {
 		 * if no Credential object can be created.
 		 * 
 		 * @param {any} challenge Random string for validating the request.
-		 * @param {any} rp Relaying Party (rp), the organization responsible for registering and authenticating the user.
+		 * @param {any} rp Relaying Party (rp), the organization responsible for registering and authenticating the user: {id, name}.
 		 * @param {any} user Information about the user currently registering.
 		 * @param {any} pubKeyCredParams Array describing what public key types are acceptable to the server.
 		 * @param {any} authenticatorSelection "platform" (Windows Hello) vs "cross-platform" (Yubikey) required.
@@ -58,14 +58,16 @@ qx.Class.define("wisej.ext.WebAuthn", {
 				var configuration = {
 					publicKey: {
 						challenge: me._base64ToUint8Array(challenge),
-						rp: rp,
+						// name is a required WebIDL member, so send it even when empty; keep id only when set.
+						rp: Object.assign({ name: rp.name == null ? "" : rp.name }, rp.id ? { id: rp.id } : null),
 						user: {
-							id: Uint8Array.from(user.id, c => c.charCodeAt(0)),
+							// UTF-8, the encoding _processResponse decodes the user handle with.
+							id: new TextEncoder().encode(user.id),
 							displayName: user.displayName,
 							name: user.name
 						},
 						pubKeyCredParams: pubKeyCredParams,
-						authenticatorSelection: authenticatorSelection,
+						authenticatorSelection: me._compact(authenticatorSelection),
 						timeout: timeout,
 						attestation: attestation
 					}
@@ -86,8 +88,10 @@ qx.Class.define("wisej.ext.WebAuthn", {
 		 * @param {any} challenge Random string for validating the request.
 		 * @param {any} credentials Which credential the server would like the user to authenticate with.
 		 * @param {any} timeout The time in milliseconds that the user has to respond to a prompt for registration.
+		 * @param {String?} rpId The Relying Party ID the credential was registered with; the page's host when empty.
+		 * @param {String?} userVerification "discouraged", "preferred" or "required"; the browser's default when empty.
 		 */
-		get: function (challenge, credentials, timeout) {
+		get: function (challenge, credentials, timeout, rpId, userVerification) {
 			var me = this;
 			return (async function () {
 
@@ -97,15 +101,23 @@ qx.Class.define("wisej.ext.WebAuthn", {
 						credentials.map(c => ({ type: c.type, transports: c.transports ?? [], id: me._base64ToUint8Array(c.id) }))
 				}
 
-				var assertion = await navigator.credentials.get({
-					publicKey: {
-						challenge: me._base64ToUint8Array(challenge),
-						allowCredentials,
-						timeout: timeout
-					}
-				});
+				var publicKey = {
+					challenge: me._base64ToUint8Array(challenge),
+					allowCredentials,
+					timeout: timeout
+				};
 
-				return me._processResponse(assertion);
+				if (rpId)
+					publicKey.rpId = rpId;
+				if (userVerification)
+					publicKey.userVerification = userVerification;
+
+				try {
+					var assertion = await navigator.credentials.get({ publicKey });
+					return me._processResponse(assertion);
+				} catch (ex) {
+					return ex.message;
+				}
 			})();
 		},
 
@@ -129,13 +141,18 @@ qx.Class.define("wisej.ext.WebAuthn", {
 			var authenticatorDataBase64;
 			var authenticatorData;
 			var attestationObject;
+			var attestationObjectBase64;
 			var signature;
 			var userHandle;
 
+			// the server reads the client data and the authenticator data from the raw
+			// base64 values; the parsed copies are only used here and for the public key.
 			switch (type) {
 				case "webauthn.create":
 
+					attestationObjectBase64 = this._arrayBufferToBase64(data.response.attestationObject);
 					attestationObject = CBOR.decode(data.response.attestationObject);
+					authenticatorDataBase64 = this._arrayBufferToBase64(attestationObject.authData);
 					authenticatorData = this._parseAuthenticatorData(attestationObject.authData);
 					break;
 
@@ -144,7 +161,7 @@ qx.Class.define("wisej.ext.WebAuthn", {
 					var authData = data.response.authenticatorData;
 					authenticatorDataBase64 = this._arrayBufferToBase64(authData);
 					authenticatorData = this._parseAuthenticatorData(authData);
-					
+
 					signature = this._arrayBufferToBase64(data.response.signature);
 
 					if (data.response.userHandle != null)
@@ -160,8 +177,28 @@ qx.Class.define("wisej.ext.WebAuthn", {
 				clientDataBase64,
 				authenticatorData,
 				authenticatorAttachment,
-				authenticatorDataBase64
+				authenticatorDataBase64,
+				attestationObjectBase64
 			};
+		},
+
+		/**
+		 * Returns a copy of the object without the null, undefined and empty-string members:
+		 * the WebAuthn dictionaries reject them (null is not a valid enumeration value).
+		 * 
+		 * @param {any} object
+		 */
+		_compact: function (object) {
+			if (object == null || typeof object !== "object")
+				return object;
+
+			var copy = {};
+			for (var name in object) {
+				var value = object[name];
+				if (value != null && value !== "")
+					copy[name] = value;
+			}
+			return copy;
 		},
 
 		/**
@@ -179,7 +216,11 @@ qx.Class.define("wisej.ext.WebAuthn", {
 		 * @param {any} base64
 		 */
 		_base64ToUint8Array: function (base64) {
-			return new Uint8Array(atob(base64).split("").map(function (c) { return c.charCodeAt(0); }))
+			// standard base64 or base64url, with or without padding.
+			var s = String(base64).replace(/-/g, "+").replace(/_/g, "/");
+			while (s.length % 4)
+				s += "=";
+			return new Uint8Array(atob(s).split("").map(function (c) { return c.charCodeAt(0); }))
 		},
 
 		/**
@@ -189,20 +230,23 @@ qx.Class.define("wisej.ext.WebAuthn", {
 		 */
 		_parseAuthenticatorData: function (authData) {
 
+			// an ArrayBuffer for "get", a Uint8Array (from CBOR) for "create": use one representation.
+			authData = new Uint8Array(authData);
+
 			var rpIdHash = this._arrayBufferToBase64(authData.slice(0, 32));
 
-			// parse the flags.
+			// parse the flags: bit 0 UP, bit 1 reserved, bit 2 UV, bit 3 BE, bit 4 BS, bit 6 AT, bit 7 ED.
+			// see: https://w3c.github.io/webauthn/#authdata-flags.
 			var flagsBuffer = new Uint8Array(authData.slice(32, 33))[0];
 
 			var userPresentFlag = this._isBitOn(flagsBuffer, 0);
-			var userVerifiedFlag = this._isBitOn(flagsBuffer, 1);
+			var userVerifiedFlag = this._isBitOn(flagsBuffer, 2);
 			var backupEligibilityFlag = this._isBitOn(flagsBuffer, 3);
 			var backupStateFlag = this._isBitOn(flagsBuffer, 4);
 			var attestedCredentialDataFlag = this._isBitOn(flagsBuffer, 6);
 			var extensionDataFlag = this._isBitOn(flagsBuffer, 7);
 
 			// parse the signature counter: bytes 33-36, unsigned 32-bit big-endian.
-			// authData is an ArrayBuffer for "get" and a Uint8Array (from CBOR) for "create".
 			var signCount = 0;
 			var signCountBytes = new Uint8Array(authData.slice(33, 37));
 			if (signCountBytes.length === 4)
@@ -247,11 +291,12 @@ qx.Class.define("wisej.ext.WebAuthn", {
 			idLenBytes.forEach((value, index) => dataView.setUint8(index, value));
 
 			var credentialIdLength = dataView.getUint16();
-			credentialId = this._arrayBufferToBase64(authData.slice(55, 55 + credentialIdLength));
+			var credentialId = this._arrayBufferToBase64(authData.slice(55, 55 + credentialIdLength));
 
-			// use the credential id length to calculate where the public key starts.
+			// use the credential id length to calculate where the public key starts. The key is one CBOR
+			// item; the extension outputs (flag ED) may follow it and are not parsed.
 			var publicKeyBytes = authData.slice(55 + credentialIdLength);
-			publicKey = CBOR.decode(publicKeyBytes.buffer);
+			publicKey = CBOR.decode(publicKeyBytes.buffer, undefined, undefined, { offset: 0 });
 
 			var keys = Object.keys(publicKey);
 			for (var i = 0; i < keys.length; i++) {

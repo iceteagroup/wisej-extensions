@@ -25,13 +25,20 @@ namespace Wisej.Ext.WebAuthn
 	/// Information about the authenticator.
 	/// </summary>
 	/// <remarks>
+	/// <see cref="WebAuthn.CreateAsync"/> and <see cref="WebAuthn.GetAsync(string, PublicKeyCredentialDescriptor[], int)"/> fill
+	/// <see cref="RPIDHash"/>, the flags (<see cref="UserPresent"/>, <see cref="UserVerified"/>, <see cref="BackupEligibility"/>,
+	/// <see cref="BackupState"/>) and <see cref="Base64"/>; only <see cref="WebAuthn.CreateAsync"/> fills <see cref="PublicKey"/>.
+	/// <see cref="RPIDHash"/> and the flags are read on the server from <see cref="Base64"/>, the raw authenticator data
+	/// (the flags are byte 32). After <see cref="WebAuthn.GetAsync(string, PublicKeyCredentialDescriptor[], int)"/> these are the bytes the assertion signature covers, which
+	/// <see cref="WebAuthn.Verify(PublicKey, CredentialsResponse, string, string, string, bool)"/> checks. After <see cref="WebAuthn.CreateAsync"/> nothing signs them unless the application
+	/// verifies the attestation statement in <see cref="CredentialsResponse.AttestationObject"/>.
 	/// <See href="https://w3c.github.io/webauthn/#sctn-authenticator-data."/>
-	/// </remarks>	
+	/// </remarks>
 	[ApiCategory("WebAuthn")]
 	public class AuthenticatorData
 	{
 		/// <summary>
-		/// Represents a hash of the Relaying Party ID (RPID). Only available in <see cref="WebAuthn.GetAsync"/>.
+		/// Represents the SHA-256 hash of the Relying Party ID (RP ID) the credential is bound to.
 		/// </summary>
 		public byte[] RPIDHash { get; set; }
 
@@ -41,19 +48,25 @@ namespace Wisej.Ext.WebAuthn
 		public PublicKey PublicKey { get; set; }
 
 		/// <summary>
-		/// Defines whether the user is said to be "present".
+		/// Defines whether the user is said to be "present" (flag UP): the authenticator confirmed a user interaction, e.g. a touch.
 		/// </summary>
 		public bool UserPresent { get; set; }
 
 		/// <summary>
-		/// Defines whether the user is said to be "verified".
+		/// Defines whether the user is said to be "verified" (flag UV): the authenticator checked a PIN or a biometric.
 		/// </summary>
 		public bool UserVerified { get; set; }
 
 		/// <summary>
-		/// Defines whether the public key credential source is allowed to be backed up.
+		/// Defines whether the public key credential source is allowed to be backed up (flag BE), e.g. a synced passkey.
 		/// </summary>
 		public bool BackupEligibility { get; set; }
+
+		/// <summary>
+		/// Defines whether the public key credential source is currently backed up (flag BS). Always false when
+		/// <see cref="BackupEligibility"/> is false.
+		/// </summary>
+		public bool BackupState { get; set; }
 
 		/// <summary>
 		/// The authenticator data in base64 format.
